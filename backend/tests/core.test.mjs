@@ -1,0 +1,224 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {randomBytes} from 'node:crypto';
+import {scryptSync} from 'node:crypto';
+import {Duplex} from 'node:stream';
+import {IncomingMessage,ServerResponse} from 'node:http';
+import sharp from 'sharp';
+import {PGlite} from '@electric-sql/pglite';
+import {defaults} from '../build/model.js';
+import {localClock,due} from '../build/schedule.js';
+import {lookup,selectVerse,collection} from '../build/scripture.js';
+import {compose,fallback,compress,cardReference} from '../build/compose.js';
+import {encrypt,decrypt,verifyPassword} from '../build/crypto.js';
+import {caption,generateBackground,testOpenrouter,summarizePassage,artPrompt} from '../build/providers.js';
+import {validateSummary} from '../build/summary.js';
+import {Engine} from '../build/engine.js';
+import {createApp} from '../build/app.js';
+function request(app,path,{method='GET',body,headers={}}={}){return new Promise((resolve,reject)=>{
+ const socket=new Duplex({read(){},write(_chunk,_encoding,cb){cb();}});socket.remoteAddress='127.0.0.1';
+ const req=new IncomingMessage(socket);req.url=path;req.method=method;req.headers={host:'localhost','content-type':'application/json',...headers};const bytes=body===undefined?null:Buffer.from(JSON.stringify(body));if(bytes)req.headers['content-length']=String(bytes.length);
+ const res=new ServerResponse(req);const chunks=[];const timeout=setTimeout(()=>reject(new Error(`No response for ${method} ${path}`)),5000);
+ res.write=function(chunk){chunks.push(Buffer.from(chunk));return true;};
+ res.end=function(chunk){if(chunk)chunks.push(Buffer.from(chunk));clearTimeout(timeout);const payload=Buffer.concat(chunks);let json;try{json=JSON.parse(payload.toString());}catch{}resolve({status:res.statusCode,headers:res.getHeaders(),body:payload,json});return res;};
+ app(req,res);if(bytes)req.push(bytes);req.push(null);
+ });}
+async function setup(){
+ const pg=new PGlite();await pg.exec(await readFile('migrations/001_initial.sql','utf8'));
+ const s=structuredClone(defaults);s.schedule.paused=true;s.openrouter.fallback='always';s.telegram.automatic=false;
+ await pg.query('INSERT INTO settings(value) VALUES($1)',[JSON.stringify(s)]);
+ await pg.exec(await readFile('migrations/003_passage_summaries.sql','utf8'));
+ let tail=Promise.resolve();
+ const query=async(sql,args=[])=>{if(sql.includes('pg_advisory'))return {rows:[],rowCount:1};const r=await pg.query(sql,args);return {...r,rowCount:/^\s*SELECT\b/i.test(sql)||/\bRETURNING\b/i.test(sql)?r.rows.length:r.affectedRows};};
+ const db={query,connect:async()=>{let release;const prev=tail;tail=new Promise(r=>release=r);await prev;return {query,release};}};
+ const dir=await mkdtemp(tmpdir()+'/daily-word-test-');const engine=new Engine(db,dir,'a'.repeat(64));await engine.init();
+ return {pg,db,engine,dir,s,close:async()=>{await pg.close();await rm(dir,{recursive:true,force:true});}};
+}
+test('local dates, changed timezones, active days and DST fallbacks',()=>{
+ assert.deepEqual(localClock(new Date('2026-11-30T05:00:00Z'),'Africa/Kigali'),{date:'2026-11-30',time:'07:00'});
+ assert.equal(due('2026-11-30',new Date('2026-11-30T05:00:00Z'),defaults.schedule),true);
+ assert.equal(due('2026-11-30',new Date('2026-11-30T04:59:00Z'),defaults.schedule),false);
+ assert.equal(due('2026-11-30',new Date('2026-11-30T07:00:00Z'),{...defaults.schedule,days:[2]}),false);
+ const schedule={...defaults.schedule,timezone:'America/New_York',time:'01:30'};
+ assert.equal(due('2026-11-01',new Date('2026-11-01T05:30:00Z'),schedule),true);
+ assert.equal(due('2026-11-01',new Date('2026-11-01T06:30:00Z'),schedule),true);
+});
+test('lookup aliases, exact custom wording and strict repeat rotation',()=>{
+ assert.equal(lookup('Psalm 23:1').reference,'Psalms 23:1');
+ assert.throws(()=>lookup('John 3'),/book, chapter/);
+ const first=selectVerse([...defaults.scripture.themes],new Set(),null);assert.equal(first.theme,'peace');
+ assert.equal(selectVerse([...defaults.scripture.themes],new Set([first.reference]),first.theme).theme,'hope');
+ assert.notEqual(selectVerse(['peace'],new Set(),null,new Map([[first.reference,'2026-01-01']])).reference,first.reference);
+ assert.throws(()=>selectVerse(['peace'],new Set(collection.map(v=>v.reference)),null),/repeat window/);
+});
+test('credentials are authenticated ciphertext and tampering fails',()=>{
+ const key='b'.repeat(64),secret='not-a-real-provider-key';const sealed=encrypt(secret,key);
+ assert.ok(!sealed.includes(secret));assert.equal(decrypt(sealed,key),secret);assert.throws(()=>decrypt(sealed,'c'.repeat(64)));
+ assert.equal(verifyPassword('wrong','bad:hash'),false);
+});
+test('Telegram captions preserve full short passages and bound UTF-16 length',()=>{
+ const p={text:'Éternel, garde-moi — “amahoro”.',reference:'Psalm 23:1',translation:'Custom wording'};
+ assert.equal(caption(p,'{verse}\n{reference}'),p.text+'\n'+p.reference);
+ assert.equal(caption({...p,text:'Keep {reference} literally.'},'{verse}'),'Keep {reference} literally.');
+ const long=caption({...p,text:'Peace 🌿 '.repeat(400)},'{verse} {reference}');assert.ok(long.length<=1024);assert.ok(long.includes(p.reference));assert.ok(!/[\uD800-\uDBFF]$/.test(long));
+});
+test('OpenRouter Images and chat contracts, image payload and error mapping',async()=>{
+ const original=globalThis.fetch;const p=lookup('Psalm 23:1');let captured;
+ try{globalThis.fetch=async(url,init)=>{captured={url,body:JSON.parse(init.body)};return Response.json({data:[{b64_json:Buffer.from('image').toString('base64')}]});};
+ assert.equal((await generateBackground('fake',p,defaults)).toString(),'image');assert.ok(captured.url.endsWith('/images'));assert.equal(captured.body.response_format,'b64_json');assert.ok(captured.body.prompt.includes('Absolutely no text'));
+ globalThis.fetch=async()=>Response.json({error:{}},{status:401});await assert.rejects(generateBackground('fake',p,defaults),/rejected the API key/);
+ globalThis.fetch=async()=>Response.json({error:{}},{status:429});await assert.rejects(generateBackground('fake',p,defaults),/rate limited/);
+ let calls=0;globalThis.fetch=async()=>++calls===1?Response.json({data:{}}):Response.json({data:[{id:'text-only'}]});await assert.rejects(testOpenrouter('fake',defaults.openrouter),/not listed as image capable/);
+ globalThis.fetch=async(url,init)=>{captured=JSON.parse(init.body);return Response.json({choices:[{message:{images:[{image_url:{url:'data:image/png;base64,aW1hZ2U='}}]}}]});};
+ assert.equal((await generateBackground('fake',p,{...defaults,openrouter:{...defaults.openrouter,api:'chat'}})).toString(),'image');assert.deepEqual(captured.modalities,['image','text']);
+ }finally{globalThis.fetch=original;}
+});
+test('AI English and French summaries contain exactly two short sentences with passage-specific art',async()=>{
+ const original=globalThis.fetch;
+ const source='J’ai lu un passage où le berger veille sur ses brebis, les conduit vers une eau paisible et les protège dans les moments difficiles. Cela m’encourage à lui faire confiance.';
+ const result={language:'fr',sentences:['Dieu nous guide avec douceur et nous offre le repos.','Même dans les difficultés, sa présence nous invite à la confiance.'],artDirection:'Still water, a winding sheltered path, olive leaves and delicate gold flourishes in warm dawn light.'};
+ let captured;
+ try{
+  globalThis.fetch=async(url,init)=>{assert.ok(url.endsWith('/chat/completions'));captured=JSON.parse(init.body);return Response.json({choices:[{message:{content:JSON.stringify(result)},finish_reason:'stop'}]});};
+  const summary=await summarizePassage('fake',{source,language:'auto'},defaults.openrouter.summaryModel);
+  assert.equal(summary.text,result.sentences.join(' '));assert.equal(summary.language,'fr');assert.notEqual(summary.text,source);
+  assert.equal(captured.messages[0].role,'system');assert.ok(captured.messages[0].content.includes('NEW wording'));assert.equal(JSON.parse(captured.messages[1].content).source,source);assert.equal(captured.response_format.type,'json_schema');assert.equal(captured.provider.require_parameters,true);
+  assert.equal(captured.model,defaults.openrouter.summaryModel);assert.equal(captured.response_format.json_schema.schema.properties.sentences.minItems,2);assert.equal(captured.response_format.json_schema.schema.properties.sentences.maxItems,2);
+  const english=validateSummary({language:'en',sentences:['God’s care offers rest.','His presence gives us hope in difficult seasons.'],artDirection:result.artDirection},source,'en');assert.equal(english.language,'en');
+  assert.throws(()=>validateSummary({...result,sentences:['One. Two. Three.','Four.']},source,'auto'),/two short sentences/);
+  assert.throws(()=>validateSummary({...result,sentences:['First.','Second.','Third.']},source,'fr'),/two short sentences/);
+  assert.throws(()=>validateSummary({...result,sentences:['Only one sentence.']},source,'en'),/two short sentences/);
+  assert.throws(()=>validateSummary({...result,sentences:[source]},source,'fr'),/two short sentences|copied/);
+  assert.throws(()=>validateSummary({...result,sentences:['Ce texte est inchangé.','Il reste identique.']},'Ce texte est inchangé. Il reste identique.','fr'),/copied/);
+  assert.throws(()=>validateSummary(result,source,'en'),/wrong language/);
+  assert.throws(()=>validateSummary({...result,sentences:['Très '.repeat(100)+'.','Une autre phrase.']},source,'fr'),/two short sentences/);
+  const prompt=artPrompt({text:summary.text,reference:'Psaume 23',translation:'Résumé du passage'},defaults,summary.artDirection);assert.ok(prompt.includes(result.artDirection));assert.ok(prompt.includes('two or three'));assert.ok(prompt.includes('Absolutely no text'));assert.ok(prompt.includes('negative space'));
+  globalThis.fetch=async()=>Response.json({choices:[{message:{content:'not JSON'},finish_reason:'stop'}]});await assert.rejects(summarizePassage('fake',{source,language:'fr'},'model'),/unreadable summary/);
+  globalThis.fetch=async()=>Response.json({error:{}},{status:400});await assert.rejects(summarizePassage('fake',{source,language:'fr'},'image-only'),/summary model/);
+ }finally{globalThis.fetch=original;}
+});
+test('summary images omit the summary label and keep the reference in both formats',async()=>{
+ for(const [translation,height] of [['Passage summary',1080],['Résumé du passage',1920]]){
+  const p={text:'Dieu nous conduit avec douceur vers le repos. Sa présence nous donne du courage.',reference:'Psaume 23',translation};
+  const a={...defaults.appearance,preset:'botanical',height},background=await fallback('botanical',1080,height);
+  assert.equal(cardReference(p),'Psaume 23');
+  const summary=await compose(p,a,background),referenceOnly=await compose({...p,translation:''},a,background);
+  assert.deepEqual(summary.image,referenceOnly.image);assert.ok(summary.image.length<=100000);
+  const scripture={...p,translation:'World English Bible'};assert.equal(cardReference(scripture),'Psaume 23\nWorld English Bible');
+  assert.notDeepEqual(summary.image,(await compose(scripture,a,background)).image);
+ }
+});
+test('compact text panels stay centered and leave most of the artwork visible',async()=>{
+ const p={text:'Le berger conduit ses brebis vers des eaux tranquilles et veille sur elles même dans la vallée sombre, assurant leur repos et leur sécurité. Cette lecture rappelle que la confiance en Dieu n’élimine pas les épreuves, mais sa présence apporte courage et paix au cœur des difficultés.',reference:'Psaume 23',translation:'Résumé du passage'};
+ for(const height of [1080,1920]){
+  const a={...defaults.appearance,height,placement:'middle'},r=await compose(p,a,await fallback('african',1080,height)),panel=r.layout.panel;
+  assert.ok(panel.width<=1080*.8);assert.ok(panel.height<=height*.5);assert.ok(panel.width*panel.height<=1080*height*.4);
+  assert.ok(Math.abs(panel.x+panel.width/2-540)<=1);assert.ok(Math.abs(panel.y+panel.height/2-height/2)<=1);
+  for(const part of [r.layout.verse,r.layout.reference]){assert.ok(part.x>panel.x);assert.ok(part.y>panel.y);assert.ok(part.x+part.width<panel.x+panel.width);assert.ok(part.y+part.height<panel.y+panel.height);}
+  assert.ok(r.fontSize>=a.minFontSize);assert.ok(r.image.length<=100000);
+ }
+ const x=await setup();try{const prior=structuredClone(x.s);delete prior.appearance.panelSize;await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(prior)]);await x.db.query("INSERT INTO secrets(name,encrypted) VALUES('openrouter','keep-this-ciphertext')");await x.pg.exec(await readFile('migrations/004_compact_text_panel.sql','utf8'));const current=(await x.db.query('SELECT value FROM settings')).rows[0].value;assert.deepEqual(current,{...prior,appearance:{...prior.appearance,panelSize:'compact'}});assert.equal((await x.db.query('SELECT encrypted FROM secrets')).rows[0].encrypted,'keep-this-ciphertext');}finally{await x.close();}
+});
+test('summary queue shares the worker, stays private, survives duplicates, and creates cards only after review',async()=>{
+ const x=await setup(),original=globalThis.fetch;
+ try{
+  const {setSecret}=await import('../build/db.js');await setSecret(x.db,'openrouter','fake-summary-key',x.engine.key);
+  const input={source:'I read about a shepherd who leads his sheep to quiet water and protects them through dark valleys. This reminds me to trust God during difficult days.',reference:'Psalm 23',language:'en',requestKey:'77777777-7777-4777-8777-777777777777'};
+  const before=(await x.db.query('SELECT count(*) FROM daily_cards')).rows[0].count;
+  const draft=await x.engine.insertSummary(input,x.s);assert.equal((await x.engine.insertSummary(input,x.s)).id,draft.id);
+  const job=await x.engine.next();assert.equal(job.action,'summarize');assert.deepEqual(await x.engine.next(),{id:null});
+  globalThis.fetch=async()=>Response.json({choices:[{message:{content:JSON.stringify({language:'en',sentences:['God’s steady care brings rest and courage.','We can trust his guidance through uncertain days.'],artDirection:'Quiet water and a protected winding path with olive branches and soft gold accents.'})},finish_reason:'stop'}]});
+  assert.equal((await x.engine.summarize(job)).ok,true);const summary=await x.engine.card(draft.id);assert.equal(summary.status,'review');assert.equal(summary.translation,'Passage summary');assert.equal(summary.visibility,'private');assert.equal(summary.published,false);assert.equal(summary.delivery_status,'none');assert.equal(summary.image_bytes,null);
+  assert.deepEqual(await x.engine.next(),{id:null});assert.equal((await x.db.query('SELECT count(*) FROM daily_cards')).rows[0].count,before);
+  const image=await x.engine.insert(x.db,summary,x.s,'manual',null,null,null,summary.art_direction);assert.equal((await x.engine.card(image.id)).art_direction,summary.art_direction);
+  const generate=await x.engine.next();await x.engine.background(generate);await x.engine.render(generate);await x.engine.deliver(generate);const ready=await x.engine.card(image.id);assert.equal(ready.text,summary.text);assert.equal(ready.translation,'Passage summary');assert.equal(ready.status,'ready');assert.ok(ready.image_bytes<=100000);
+  const retry=await x.engine.insertSummary({...input,requestKey:'88888888-8888-4888-8888-888888888888'},x.s);globalThis.fetch=async()=>Response.json({error:{}},{status:429});const failed=await x.engine.summarize(await x.engine.next());assert.equal(failed.ok,false);assert.equal((await x.engine.card(retry.id)).status,'failed');assert.deepEqual(await x.engine.next(),{id:null});
+ }finally{globalThis.fetch=original;await x.close();}
+});
+test('Sharp preserves layouts, accents and the 100,000-byte invariant',async()=>{
+ for(const preset of ['african','botanical','paper'])for(const height of [1080,1920]){
+ const a={...defaults.appearance,preset,height};const p={text:'Yahweh is my shepherd: I shall lack nothing.\nÉternel — “amahoro”, lumière & espérance.',reference:'Psalms 23:1',translation:'Custom wording'};
+ const result=await compose(p,a,await fallback(preset,a.width,height));assert.ok(result.image.length<=100000);assert.ok(result.fontSize>=28);const meta=await sharp(result.image).metadata();assert.equal(meta.width,1080);assert.equal(meta.height,height);assert.equal(meta.format,'jpeg');
+ }
+ await assert.rejects(compose({...lookup('Psalm 23:1'),text:'Long exact text. '.repeat(1000)},defaults.appearance,await fallback('paper',1080,1080)),/does not fit/);
+ const noise=await sharp(randomBytes(720*720*3),{raw:{width:720,height:720,channels:3}}).png().toBuffer();assert.ok((await compress(noise)).length<=100000);
+});
+test('ornamental finishes preserve wording and fit both formats below 100 KB',async()=>{
+ const p={text:'Uwiteka ni we mwungeri wanjye.\nÉternel — “amahoro”, lumière & espérance.',reference:'Psalms 23:1',translation:'Custom wording'},original=structuredClone(p),outputs=new Set();
+ for(const decoration of ['sunburst','leaves','classic','none'])for(const height of [1080,1920]){const a={...defaults.appearance,decoration,height,referencePlacement:height===1920?'above':'below',align:decoration==='leaves'?'left':'center'};const r=await compose(p,a,await fallback('paper',1080,height));assert.ok(r.image.length<=100000);assert.ok(r.fontSize>=a.minFontSize);outputs.add(r.image.toString('base64'));}
+ assert.equal(outputs.size,8);assert.deepEqual(p,original);
+});
+test('finish migration preserves existing settings, credentials and saved cards',async()=>{
+ const x=await setup();try{const original=structuredClone(x.s);delete original.appearance.decoration;delete original.appearance.accentColor;await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(original)]);await x.db.query("INSERT INTO secrets(name,encrypted) VALUES('openrouter','existing-ciphertext')");const card=await x.engine.insert(x.db,lookup('Psalm 23:1'),original,'manual');
+ const sql=await readFile('migrations/002_card_finishes.sql','utf8');await x.pg.exec(sql);await x.pg.exec(sql);const current=(await x.db.query('SELECT value FROM settings')).rows[0].value;
+ assert.deepEqual(current,{...original,appearance:{...original.appearance,decoration:'auto',accentColor:'#d9bd83'}});assert.equal((await x.db.query('SELECT encrypted FROM secrets')).rows[0].encrypted,'existing-ciphertext');assert.deepEqual((await x.engine.card(card.id)).appearance,original.appearance);
+ }finally{await x.close();}
+});
+test('daily reservations survive duplicate ticks, restart, overrides and downtime',async()=>{
+ const x=await setup();try{
+ const s={...x.s,schedule:defaults.schedule};await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(s)]);
+ await x.db.query("INSERT INTO overrides(local_date,passage) VALUES('2026-11-30',$1)",[JSON.stringify(lookup('Psalm 23:1'))]);
+ await x.engine.enqueueDaily(new Date('2026-11-30T05:00:00Z'));await x.engine.enqueueDaily(new Date('2026-11-30T05:01:00Z'));
+ assert.equal((await x.db.query('SELECT count(*)::int AS n FROM daily_cards')).rows[0].n,1);
+ assert.equal((await x.db.query('SELECT reference FROM cards')).rows[0].reference,'Psalms 23:1');
+ await x.engine.init();await x.engine.enqueueDaily(new Date('2026-12-02T05:10:00Z'));
+ assert.equal((await x.db.query('SELECT count(*)::int AS n FROM daily_cards')).rows[0].n,3);
+ const rows=(await x.db.query('SELECT reference FROM cards')).rows;assert.equal(new Set(rows.map(r=>r.reference)).size,3);
+ }finally{await x.close();}
+});
+test('one worker, idempotent manual requests, private previews and saved-image Telegram retries',async()=>{
+ const x=await setup();const original=globalThis.fetch;try{
+ const p=lookup('Psalm 23:1'),requestKey='11111111-1111-4111-8111-111111111111';
+ const card=await x.engine.insert(x.db,p,x.s,'manual',null,requestKey);assert.equal((await x.engine.insert(x.db,p,x.s,'manual',null,requestKey)).id,card.id);
+ const job=await x.engine.next();assert.ok(job.id);assert.equal((await x.engine.next()).id,null);
+ assert.equal((await x.engine.background(job)).ok,true);assert.equal((await x.engine.render(job)).ok,true);await x.engine.deliver(job);
+ assert.equal((await x.engine.card(card.id)).status,'ready');assert.ok((await readFile(x.engine.path(card.id))).length<=100000);
+ assert.equal((await x.db.query('SELECT count(*)::int AS n FROM daily_cards')).rows[0].n,0);
+ await x.db.query("UPDATE cards SET delivery_status='queued' WHERE id=$1",[card.id]);
+ const delivery=await x.engine.next();assert.equal(delivery.action,'deliver');await x.engine.deliver(delivery);assert.equal((await x.engine.card(card.id)).delivery_status,'failed');assert.equal((await x.engine.card(card.id)).status,'ready');
+ const {setSecret}=await import('../build/db.js');await setSecret(x.db,'telegram','fake',x.engine.key);x.s.telegram.chatId='123';await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(x.s)]);
+ await x.db.query("UPDATE cards SET delivery_status='queued' WHERE id=$1",[card.id]);globalThis.fetch=async(url,init)=>{assert.ok(url.endsWith('/sendPhoto'));assert.ok(init.body.get('photo').size<=100000);return Response.json({ok:true,result:{message_id:42}});};
+ await x.engine.deliver(await x.engine.next());assert.equal((await x.engine.card(card.id)).delivery_status,'sent');
+ const preview=await x.engine.insert(x.db,p,{...x.s,gallery:{visibility:'public',publication:'automatic'}},'preview');const pj=await x.engine.next();await x.engine.background(pj);await x.engine.render(pj);await x.engine.deliver(pj);const pc=await x.engine.card(preview.id);assert.equal(pc.visibility,'private');assert.equal(pc.published,false);assert.equal(pc.delivery_status,'none');
+ }finally{globalThis.fetch=original;await x.close();}
+});
+test('HTTP authentication, CSRF, masked secrets, private images and publication controls',async()=>{
+ const x=await setup();try{const password='test-password';const cfg={origin:'https://cards.example.test',key:x.engine.key,token:'t'.repeat(64),passwordHash:`salt:${scryptSync(password,'salt',64).toString('hex')}`,db:'unused',images:x.dir,port:3000};const app=createApp(cfg,x.db,x.engine);
+ assert.equal((await request(app,'/api/settings')).status,401);
+ assert.equal((await request(app,'/api/login',{method:'POST',body:{password}})).status,403);
+ const login=await request(app,'/api/login',{method:'POST',body:{password},headers:{'x-app-request':'1',origin:cfg.origin}});assert.equal(login.status,200);
+ const setCookie=Array.isArray(login.headers['set-cookie'])?login.headers['set-cookie'][0]:login.headers['set-cookie'];const cookie=setCookie.split(';')[0];assert.ok(setCookie.includes('HttpOnly'));assert.ok(setCookie.includes('Secure'));
+ const headers={cookie,'x-app-request':'1',origin:cfg.origin};
+ assert.equal((await request(app,'/api/credentials/openrouter',{method:'PUT',body:{value:'secret-provider-value'},headers:{...headers,origin:'https://attacker.test'}})).status,403);
+ assert.equal((await request(app,'/api/credentials/openrouter',{method:'PUT',body:{value:'secret-provider-value'},headers})).status,200);
+ const settings=await request(app,'/api/settings',{headers});assert.equal(settings.status,200);assert.equal(settings.json.credentials.openrouter,true);assert.ok(!settings.body.includes('secret-provider-value'));
+ assert.ok(!(await x.db.query('SELECT encrypted FROM secrets')).rows[0].encrypted.includes('secret-provider-value'));
+ const summaryInput={source:'Nous avons lu un passage qui parle du repos, de la confiance et de la présence de Dieu dans les moments difficiles.',reference:'Psaume 23',language:'fr',requestKey:'99999999-9999-4999-8999-999999999999'};
+ assert.equal((await request(app,'/api/summaries',{method:'POST',body:summaryInput,headers:{'x-app-request':'1'}})).status,401);
+ const queuedSummary=await request(app,'/api/summaries',{method:'POST',body:summaryInput,headers});assert.equal(queuedSummary.status,202);
+ const summaryId=queuedSummary.json.id;const draftResponse=await request(app,`/api/cards/${summaryId}`,{headers});assert.ok(!draftResponse.body.includes(summaryInput.source));assert.ok(!('source_text' in draftResponse.json));
+ assert.equal((await request(app,`/api/summaries/${summaryId}`)).status,401);const restored=await request(app,`/api/summaries/${summaryId}`,{headers});assert.equal(restored.status,200);assert.equal(restored.json.source,summaryInput.source);assert.ok(!('generation_config' in restored.json.card));assert.ok(!('art_direction' in restored.json.card));
+ assert.equal((await request(app,'/api/cards',{method:'POST',headers,body:{mode:'summary',summaryId,passage:{text:'Injected wording.',reference:'Invented',translation:'Fake'},confirmed:true,requestKey:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'}})).status,409);
+ await x.db.query("UPDATE cards SET status='review',text='Dieu nous offre le repos. Sa présence nous guide. Il renouvelle notre confiance.' WHERE id=$1",[summaryId]);
+ assert.equal((await request(app,`/api/cards/${summaryId}`,{headers})).json.requires_resummary,true);
+ const oldFormat=await request(app,'/api/preview',{method:'POST',headers,body:{summaryId}});assert.equal(oldFormat.status,409);assert.equal(oldFormat.json.code,'SUMMARY_FORMAT');
+ await x.db.query("UPDATE cards SET status='review',text='Dieu nous invite au repos et à la confiance. Sa présence guide nos pas.',translation='Résumé du passage',art_direction='Quiet water and gold leaf flourishes.' WHERE id=$1",[summaryId]);
+ assert.equal((await request(app,`/api/cards/${summaryId}`,{headers})).json.requires_resummary,false);
+ const approved=await request(app,'/api/cards',{method:'POST',headers,body:{mode:'summary',summaryId,passage:{text:'Injected wording.',reference:'Invented',translation:'Fake'},confirmed:true,requestKey:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}});assert.equal(approved.status,202);const approvedCard=await x.engine.card(approved.json.id);assert.equal(approvedCard.text,'Dieu nous invite au repos et à la confiance. Sa présence guide nos pas.');assert.equal(approvedCard.translation,'Résumé du passage');assert.equal(approvedCard.art_direction,'Quiet water and gold leaf flourishes.');
+ await x.db.query("UPDATE cards SET status='failed' WHERE id=$1",[approved.json.id]);
+ assert.equal((await request(app,'/internal/next',{method:'POST',body:{}})).status,401);
+ const p=lookup('Psalm 23:1');
+ const legacy=await request(app,'/api/cards',{method:'POST',headers,body:{mode:'custom',passage:p,confirmed:true,requestKey:'22222222-2222-4222-8222-222222222222'}});assert.equal(legacy.status,409);assert.ok(legacy.json.error.includes('Summarize a passage'));
+ const created=await request(app,'/api/cards',{method:'POST',headers,body:{mode:'lookup',passage:p,confirmed:true,requestKey:'22222222-2222-4222-8222-222222222222'}});assert.equal(created.status,202);const id=created.json.id;assert.equal((await x.engine.card(id)).text,p.text);
+ const job=await x.engine.next();await x.engine.background(job);await x.engine.render(job);await x.engine.deliver(job);
+ assert.equal((await request(app,`/media/${id}.jpg`)).status,404);assert.equal((await request(app,`/api/public/cards/${id}`)).status,404);
+ const privateImage=await request(app,`/media/${id}.jpg`,{headers});assert.equal(privateImage.status,200);assert.ok(privateImage.body.length<=100000);
+ assert.equal((await request(app,`/api/cards/${id}/visibility`,{method:'POST',headers,body:{visibility:'public'}})).status,200);
+ assert.equal((await request(app,`/media/${id}.jpg`)).status,200);assert.equal((await request(app,`/api/public/cards/${id}`)).json.text,p.text);
+ const preview=await x.engine.insert(x.db,lookup('Psalm 23:1'),x.s,'preview');await x.db.query("UPDATE cards SET status='ready' WHERE id=$1",[preview.id]);
+ assert.equal((await request(app,`/api/cards/${preview.id}/visibility`,{method:'POST',headers,body:{visibility:'public'}})).status,400);assert.equal((await request(app,`/api/cards/${preview.id}/telegram`,{method:'POST',headers,body:{}})).status,400);
+ await request(app,`/api/cards/${id}/visibility`,{method:'POST',headers,body:{visibility:'private'}});assert.equal((await request(app,`/media/${id}.jpg`)).status,404);
+ }finally{await x.close();}
+});

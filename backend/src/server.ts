@@ -1,0 +1,10 @@
+import {config} from './config.js';
+import {database,migrate} from './db.js';
+import {Engine} from './engine.js';
+import {createApp} from './app.js';
+const cfg=config(),db=database(cfg.db);
+await migrate(db);
+const engine=new Engine(db,cfg.images,cfg.key);await engine.init();
+const app=createApp(cfg,db,engine);
+const server=app.listen(cfg.port,'0.0.0.0',()=>console.log(`Daily Word API listening on ${cfg.port}`));
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>server.close(()=>{void db.end().then(()=>process.exit(0));}));

@@ -1,0 +1,35 @@
+{
+ admin off
+ # IP clients commonly omit SNI; EC2/Docker expose private IPs to the listener.
+ default_sni {$TLS_SERVER_NAME}
+ cert_issuer acme {
+  dir https://acme-v02.api.letsencrypt.org/directory
+  profile shortlived
+ }
+}
+:8080 {
+ respond /healthz "ok"
+}
+{$SITE_ADDRESS} {
+ encode zstd gzip
+ header {
+  X-Content-Type-Options nosniff
+  Referrer-Policy same-origin
+  Permissions-Policy "web-share=(self)"
+  Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  Cache-Control "no-store"
+ }
+ @internal path /internal /internal/* /healthz /rest/* /webhook/*
+ handle @internal {
+  respond 404
+ }
+ @backend path /api/* /media/*
+ handle @backend {
+  reverse_proxy api:3000
+ }
+ handle {
+  root * /srv
+  try_files {path} /index.html
+  file_server
+ }
+}

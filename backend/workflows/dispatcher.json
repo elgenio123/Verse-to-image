@@ -1,0 +1,487 @@
+{
+  "id": "dailyWordDispatch01",
+  "name": "Daily Word \u00b7 schedule, generation and delivery",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a7f98209-b428-5781-877b-2ac3368a12d0",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "83db55ed-ef2b-5f72-8f29-80497c34760d",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        180
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "de8b63c2-0342-5769-908a-d1cbd4afa1f8",
+      "name": "Read saved schedule and claim one job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:3000/internal/next",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 290000
+        }
+      }
+    },
+    {
+      "id": "a4564ca6-7abc-54af-98c5-fa96e9dde4c0",
+      "name": "A job is available",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dc014975-796c-488a-ac63-089e4d497582",
+              "leftValue": "={{ $json.id || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "99e2162f-d9bf-52ca-8d34-6339007490e5",
+      "name": "Generate or deliver",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9a1af5e6-1847-4501-aca4-68f98fd3c9b4",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "generate",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "96b38ed8-c39a-5678-b54a-7d84a5b4765b",
+      "name": "Generate text-free background",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:3000/internal/background",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 290000
+        }
+      }
+    },
+    {
+      "id": "361bcfb5-ae9f-5057-8ebe-ad84fbb940ba",
+      "name": "Background saved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "95fb383d-af33-4d87-954e-9f9af4aced36",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "69fe04fb-9374-536e-a321-41a8b268ab3c",
+      "name": "Compose exact text and compress to 100 KB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:3000/internal/compose",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 290000
+        }
+      }
+    },
+    {
+      "id": "b300bbb9-0b64-551c-b7be-ae102d98d186",
+      "name": "Finished image saved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "54511959-91ca-45cc-a908-3f89885a3f25",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5bb028bc-13c1-5cf5-a371-1525527a155b",
+      "name": "Deliver saved photo if requested",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        150
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:3000/internal/deliver",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 290000
+        }
+      }
+    },
+    {
+      "id": "78e10969-fc48-4ed2-bb3d-8e2251648846",
+      "name": "Summarize a passage",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        -240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0613c144-a197-4728-b402-65ac9a5412b9",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "summarize",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "051e3d6e-4f71-43c6-9283-5375ae98d349",
+      "name": "Summarize in English or French for review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -240
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:3000/internal/summarize",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 290000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Read saved schedule and claim one job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Read saved schedule and claim one job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read saved schedule and claim one job": {
+      "main": [
+        [
+          {
+            "node": "A job is available",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A job is available": {
+      "main": [
+        [
+          {
+            "node": "Summarize a passage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate or deliver": {
+      "main": [
+        [
+          {
+            "node": "Generate text-free background",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Deliver saved photo if requested",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate text-free background": {
+      "main": [
+        [
+          {
+            "node": "Background saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Background saved": {
+      "main": [
+        [
+          {
+            "node": "Compose exact text and compress to 100 KB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose exact text and compress to 100 KB": {
+      "main": [
+        [
+          {
+            "node": "Finished image saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished image saved": {
+      "main": [
+        [
+          {
+            "node": "Deliver saved photo if requested",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize a passage": {
+      "main": [
+        [
+          {
+            "node": "Summarize in English or French for review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate or deliver",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 600
+  },
+  "versionId": "96d13132-211f-4046-a9f7-102f0bb82bc4",
+  "tags": []
+}

@@ -1,0 +1,77 @@
+{
+  "id": "dailyWordHealth001",
+  "name": "Daily Word \u00b7 health check",
+  "active": false,
+  "nodes": [
+    {
+      "id": "14cb67bb-1e54-50c0-bf95-fecd7d7abf96",
+      "name": "Every fifteen minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "22bc8849-f48e-521d-955b-4fc32d0d4964",
+      "name": "Read service health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:3000/internal/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 290000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every fifteen minutes": {
+      "main": [
+        [
+          {
+            "node": "Read service health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "versionId": "5d9e25ba-cfdf-46ad-b143-36dd8db89b8a",
+  "tags": []
+}

@@ -1,0 +1,32 @@
+{
+  "name": "daily-word-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.20.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node build/server.js",
+    "test": "npm run build && node tests/core.test.mjs && node tests/deployment.test.mjs",
+    "test:deployment": "node tests/deployment.test.mjs",
+    "check": "tsc --noEmit",
+    "scripture:fetch": "node scripts/fetch-scripture.mjs"
+  },
+  "dependencies": {
+    "express": "4.22.3",
+    "pg": "8.22.0",
+    "sharp": "0.35.5",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@types/express": "4.17.25",
+    "@types/node": "22.19.15",
+    "@types/pg": "8.6.1",
+    "tsx": "4.23.1",
+    "typescript": "5.9.3"
+  }
+}

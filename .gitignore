@@ -1,0 +1,11 @@
+node_modules/
+dist/
+backend/build/
+.env
+.env.*.tmp
+backups/
+backend/assets/web.json
+backend/assets/web.provenance.json
+test-results/
+*.log
+.runtime/
