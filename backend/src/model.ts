@@ -16,7 +16,7 @@ export const settingsSchema = z.object({
   scripture:z.object({source:z.enum(['web','lsg1910']),translation:z.enum(['World English Bible','Louis Segond 1910']),themes:z.array(z.enum(themes)).min(1),repeatDays:z.number().int().min(0).max(3650)}).refine(s=>s.translation===(s.source==='lsg1910'?'Louis Segond 1910':'World English Bible'),{message:'Choose the translation matching the scripture source.'}),
   appearance:appearanceSchema,
   openrouter:z.object({model:z.string().min(1).max(160),api:z.enum(['images','chat']),fallback:z.enum(['off','on-error','always']),summaryModel:z.string().min(1).max(160).default('openai/gpt-4.1-mini')}),
-  telegram:z.object({chatId:z.string().max(100),caption:z.string().max(2000),automatic:z.boolean()}),
+  telegram:z.object({chatId:z.string().max(100),caption:z.string().max(2000),automatic:z.boolean(),incomingUserId:z.string().trim().max(20).regex(/^([1-9]\d*)?$/,'Use a positive numeric Telegram user ID.').default('')}),
   gallery:z.object({visibility:z.enum(['private','public']),publication:z.enum(['automatic','approval'])})
 });
 export type Settings = z.infer<typeof settingsSchema>;
@@ -26,7 +26,7 @@ export const defaults:Settings={
   scripture:{source:'web',translation:'World English Bible',themes:[...themes],repeatDays:21},
   appearance:{preset:'african',instructions:'Quiet, contemplative light. No people. Keep the composition uncluttered.',width:1080,height:1080,font:'serif',fontSize:58,minFontSize:28,textColor:'#fff9ec',panelColor:'#253c32',align:'center',margin:96,placement:'middle',referencePlacement:'below',decoration:'auto',accentColor:'#d9bd83',panelSize:'compact',colorMode:'daily'},
   openrouter:{model:'bytedance-seed/seedream-4.5',api:'images',fallback:'off',summaryModel:'openai/gpt-4.1-mini'},
-  telegram:{chatId:'',caption:'{verse}\n\n{reference} · {translation}',automatic:true},
+  telegram:{chatId:'',caption:'{verse}\n\n{reference} · {translation}',automatic:true,incomingUserId:''},
   gallery:{visibility:'private',publication:'approval'}
 };
 export const passageSchema=z.object({text:z.string().min(1).max(12000).refine(x=>x.trim().length>0,'Enter verse text'),reference:z.string().min(1).max(180),translation:z.string().min(1).max(120),language:z.enum(['en','fr']).optional()});

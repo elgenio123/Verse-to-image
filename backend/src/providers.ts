@@ -51,10 +51,33 @@ export async function generateBackground(key:string,p:Passage,s:Settings,artDire
  throw new AppError('OPENROUTER_IMAGE','The model returned no supported raster image. Select an image-output model or enable the local fallback.');
 }
 export function caption(p:Passage,format:string){const tokens:Record<string,string>={verse:p.text,reference:p.reference,translation:p.translation};const full=format.replace(/\{(verse|reference|translation)\}/g,(_match,key:string)=>tokens[key]);if(full.length<=1024)return full;const suffix=`…\n\n${p.reference} · ${p.translation}\nFull passage on image.`;const budget=1024-suffix.length;let result='';for(const char of p.text){if(result.length+char.length>budget)break;result+=char;}return result+suffix;}
-export async function telegramPhoto(token:string,chatId:string,image:Buffer,p:Passage,format:string){
- if(!token||!chatId)throw new AppError('TELEGRAM_CONFIG','Save a Telegram bot token and destination chat ID in Settings.');
+async function telegramRequest(token:string,method:string,body:FormData|Record<string,unknown>,sending=false){
+ if(!token)throw new AppError('TELEGRAM_CONFIG','Save your Telegram bot token in Settings.');
+ try{
+  const form=body instanceof FormData;
+  const r=await fetch(`https://api.telegram.org/bot${token}/${method}`,{method:'POST',...(form?{}:{headers:{'Content-Type':'application/json'}}),body:form?body:JSON.stringify(body),signal:AbortSignal.timeout(method==='sendPhoto'?45000:12000)});
+  const data=await jsonResponse(r,1500000);
+  if(!r.ok||!data.ok){const code=Number(data.error_code)||r.status;throw new AppError(code===409?'TELEGRAM_CONFLICT':'TELEGRAM_SEND',code===429?`Telegram is rate limited. Retry after ${Number(data.parameters?.retry_after)||60} seconds.`:code===401?'Telegram bot token was rejected. Update it in Settings.':code===403?'Telegram blocked the send. Start the bot or give it permission to post to the destination.':code===409?'Another Telegram receiver or webhook is using this bot. Stop the other receiver or use a dedicated bot.':'Telegram could not complete the request. Check the bot token, chat ID, and connection.');}
+  return data.result;
+ }catch(e){if(e instanceof AppError&&['TELEGRAM_SEND','TELEGRAM_CONFLICT','TELEGRAM_CONFIG'].includes(e.code))throw e;throw new AppError(sending?'TELEGRAM_UNCERTAIN':'TELEGRAM_CONNECTION',sending?'Telegram did not confirm delivery. Check your chat before retrying; the saved image is safe.':'Could not read Telegram messages. Check connectivity; the next poll will retry.');}
+}
+// A queue acknowledgement and a fast local card must not flood the same chat.
+// This single-server app serializes outgoing sends at Telegram's per-chat pace.
+let telegramSendTail:Promise<void>=Promise.resolve(),nextTelegramSend=0;
+async function telegramSend<T>(send:()=>Promise<T>){
+ const previous=telegramSendTail;let release!:()=>void;telegramSendTail=new Promise<void>(r=>{release=r;});
+ await previous;
+ try{const delay=nextTelegramSend-Date.now();if(delay>0)await new Promise(r=>setTimeout(r,delay));return await send();}
+ finally{nextTelegramSend=Date.now()+1100;release();}
+}
+export async function telegramIdentity(token:string){return telegramRequest(token,'getMe',{});}
+export async function telegramUpdates(token:string,offset:number){return telegramRequest(token,'getUpdates',{offset,limit:10,timeout:5,allowed_updates:['message']});}
+export async function telegramText(token:string,chatId:string,text:string,replyTo?:number){
+ return telegramSend(()=>telegramRequest(token,'sendMessage',{chat_id:chatId,text,link_preview_options:{is_disabled:true},...(replyTo?{reply_parameters:{message_id:replyTo,allow_sending_without_reply:true}}:{})},true));
+}
+export async function telegramPhoto(token:string,chatId:string,image:Buffer,p:Passage,format:string,replyTo?:number){
+ if(!chatId)throw new AppError('TELEGRAM_CONFIG','Save a Telegram destination chat ID in Settings.');
  const form=new FormData();form.set('chat_id',chatId);form.set('caption',caption(p,format));form.set('photo',new Blob([new Uint8Array(image)],{type:'image/jpeg'}),'verse.jpg');
- let r:Response;try{r=await fetch(`https://api.telegram.org/bot${token}/sendPhoto`,{method:'POST',body:form,signal:AbortSignal.timeout(45000)});}catch{throw new AppError('TELEGRAM_UNCERTAIN','Telegram did not confirm delivery. Check your chat before retrying; the saved image is safe.');}
- const data=await jsonResponse(r,500000);if(!r.ok||!data.ok){const code=data.error_code||r.status;throw new AppError('TELEGRAM_SEND',code===429?`Telegram is rate limited. Retry after ${Number(data.parameters?.retry_after)||60} seconds.`:code===401?'Telegram bot token was rejected. Update it in Settings.':code===403?'Telegram blocked the send. Start the bot or give it permission to post to the destination.':'Telegram could not send the photo. Check the chat ID and that you have started the bot.');}
- return String(data.result.message_id);
+ if(replyTo)form.set('reply_parameters',JSON.stringify({message_id:replyTo,allow_sending_without_reply:true}));
+ const result=await telegramSend(()=>telegramRequest(token,'sendPhoto',form,true));if(!Number.isSafeInteger(result?.message_id)||result.message_id<1)throw new AppError('TELEGRAM_UNCERTAIN','Telegram did not return a delivery receipt. Check your chat before retrying.');return String(result.message_id);
 }

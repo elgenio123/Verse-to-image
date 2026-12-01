@@ -148,6 +148,22 @@ Summaries stop for private review before image generation. Previews use local ba
 
 A failed Telegram delivery can retry the saved JPEG without a new AI call. After an interrupted send, check the destination before confirming a retry: Telegram cannot guarantee idempotent photo sends. Interrupted AI generations require explicit retry because the first request may already have been billed. Existing finished cards remain available.
 
+### Incoming Telegram requests
+
+The dispatcher polls Telegram before claiming a generation job. This uses the [Telegram getUpdates API](https://core.telegram.org/bots/api#getupdates), so incoming requests need no public webhook, domain, or additional port. Only the configured user, in a private chat, can submit requests. Replies go to that originating private chat even when daily delivery targets a group or channel.
+
+Migration `006_telegram_requests.sql` stores the receiver cursor, request identities, reply states, and originating chat. Update processing and cursor changes commit together; repeated updates cannot create extra cards. This state is included in the normal application database backup. Completed request metadata is retained for saved-photo routing; original summary source text is cleared after successful summarization. Cards created by the bot are private until explicitly published in the app.
+
+After deploying workflow changes, recreate n8n so the existing startup importer publishes the updated dispatcher:
+
+```bash
+docker compose up -d --no-build --no-deps --force-recreate --wait n8n
+```
+
+The receiver starts automatically with the saved bot token and numeric private destination. For a group or channel destination, set your personal numeric Telegram user ID in Settings to authorize your private chat. An existing webhook or another update consumer can prevent polling. The receiver reports conflicts in Settings and does not remove another integration's webhook. Give localhost and EC2 separate bots if both installations are running. Telegram keeps unread updates for at most 24 hours; requests already accepted by the application remain in PostgreSQL.
+
+English/French references use offline scripture. Pasted text uses the configured text model and automatically proceeds to image generation; app-created summary drafts still require review. Queue acknowledgements, error notices, and status replies are separate from saved-image delivery. Interrupted image sends require explicit confirmation before retrying. These paths are covered with simulated provider responses; a live bot round trip still needs checking after deployment.
+
 ## Backup and restore
 
 Run with Docker access, using `sudo bash` if required:

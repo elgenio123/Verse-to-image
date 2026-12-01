@@ -11,6 +11,7 @@ A self-hosted Bible card application that turns scripture and reading notes into
 - Three art presets, decorative finishes, square and vertical formats, and local background fallbacks.
 - Finished JPEGs limited to **100 KB (100,000 bytes)**.
 - Image sharing through the native share sheet, downloads, and Telegram delivery with separate retries.
+- Create cards by messaging your Telegram bot in English or French.
 - A private gallery, optional public cards, authenticated Settings, and dark mode.
 
 ## Quick start
@@ -62,6 +63,24 @@ French references such as `Jean 3:16`, `Psaume 23:1`, `Ésaïe 40:31`, and `1 Co
 On a supported phone, **Share to WhatsApp** opens the native share sheet with the actual image file. Choose WhatsApp, a recipient, and confirm the send. Public deployments require HTTPS for this feature. Other browsers download the image for you to attach in WhatsApp. Public cards also offer a separate link-sharing action.
 
 Telegram sends the saved image. If delivery fails, **Retry Telegram** sends that same file without another generation charge.
+
+## Create through Telegram
+
+Open the private chat where your bot delivers cards and send it a reference. The app recognizes the private chat ID already saved in **Settings → Telegram**. If daily cards go to a group or channel, save **Your Telegram user ID** once, then message the bot privately.
+
+```text
+John 3:16
+Jean 3:16
+/fr Daniel 1:1
+/en Psaume 23:1
+/resume Jean 15:1–17
+```
+
+References produce exact scripture cards. Pasted passages and reading notes produce an AI summary of two sentences, followed automatically by a card. The bot replies with the saved image, and the card appears privately in Gallery. Daily scheduling and publication settings are preserved.
+
+Use `/help` or `/aide` for instructions, `/status CARD_ID` for progress, and `/retry CARD_ID` to retry a failed image delivery without another generation. An uncertain send requires `/retry CARD_ID confirm` after checking your chat. Layout changes and generation retries remain available in the app.
+
+Requests are checked about once a minute and wait while another task is running. Use a separate bot for each running installation. Telegram creation uses the saved OpenRouter settings and has the same AI usage charges as creation in the app.
 
 ## Deployment
 

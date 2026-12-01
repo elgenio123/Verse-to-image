@@ -346,6 +346,35 @@
           "timeout": 290000
         }
       }
+    },
+    {
+      "id": "104efd78-a351-4cc8-8e89-fc55195664ac",
+      "name": "Receive private Telegram requests",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        -160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:3000/internal/telegram/poll",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.INTERNAL_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 60000
+        }
+      }
     }
   ],
   "connections": {
@@ -353,7 +382,7 @@
       "main": [
         [
           {
-            "node": "Read saved schedule and claim one job",
+            "node": "Receive private Telegram requests",
             "type": "main",
             "index": 0
           }
@@ -364,7 +393,7 @@
       "main": [
         [
           {
-            "node": "Read saved schedule and claim one job",
+            "node": "Receive private Telegram requests",
             "type": "main",
             "index": 0
           }
@@ -472,6 +501,17 @@
           }
         ]
       ]
+    },
+    "Receive private Telegram requests": {
+      "main": [
+        [
+          {
+            "node": "Read saved schedule and claim one job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -482,6 +522,6 @@
     "saveManualExecutions": false,
     "executionTimeout": 600
   },
-  "versionId": "96d13132-211f-4046-a9f7-102f0bb82bc4",
+  "versionId": "3e1419e8-9792-456d-bdf1-29bf990a574b",
   "tags": []
 }

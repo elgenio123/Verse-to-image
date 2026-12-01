@@ -29,12 +29,14 @@ import { AppError, message } from "./errors.js";
 import { testOpenrouter } from "./providers.js";
 import { isTwoSentenceSummary } from "./summary.js";
 import {dailyPalette,palettes,resolveAppearance} from "./palettes.js";
+import {TelegramReceiver} from "./telegram.js";
 export function createApp(
   cfg: ReturnType<typeof config>,
   db: DB,
   engine: Engine,
 ) {
   const app = express();
+  const telegramReceiver = new TelegramReceiver(db,engine,cfg.key);
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "100kb" }));
@@ -223,6 +225,7 @@ export function createApp(
           openrouter: names.includes("openrouter"),
           telegram: names.includes("telegram"),
         },
+        telegramReceiver:(await db.query('SELECT last_polled_at,error FROM telegram_receiver WHERE id=true')).rows[0]||null,
         scripture: {
           fullBible: corpusAvailable,
           frenchBible: frenchCorpusAvailable,
@@ -431,7 +434,7 @@ export function createApp(
       res.json({
         cards: (
           await db.query(
-            "SELECT * FROM cards WHERE kind IN ('daily','manual') ORDER BY created_at DESC LIMIT 24 OFFSET $1",
+            "SELECT c.* FROM cards c WHERE kind IN ('daily','manual') OR EXISTS(SELECT 1 FROM telegram_requests t WHERE t.card_id=c.id AND t.kind='generate') ORDER BY created_at DESC LIMIT 24 OFFSET $1",
             [offset],
           )
         ).rows.map(publicFields),
@@ -674,6 +677,10 @@ export function createApp(
       return res.status(401).json({ error: "Unauthorized" });
     next();
   });
+  app.post(
+    "/internal/telegram/poll",
+    asyncRoute(async (_req,res)=>{res.json(await telegramReceiver.poll());}),
+  );
   app.post(
     "/internal/next",
     asyncRoute(async (_req, res) => {
