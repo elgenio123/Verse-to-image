@@ -6,6 +6,8 @@ backend/build/
 backups/
 backend/assets/web.json
 backend/assets/web.provenance.json
+backend/assets/lsg1910.json
+backend/assets/lsg1910.provenance.json
 test-results/
 *.log
 .runtime/

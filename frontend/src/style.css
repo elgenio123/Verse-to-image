@@ -347,6 +347,32 @@ legend {
   gap: 16px
 }
 
+.palette-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  margin: 12px 0 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: .82rem
+}
+.palette-swatches {
+  display: flex;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--border)
+}
+.palette-swatches span {
+  width: 22px;
+  height: 40px
+}
+.palette-preview strong,.palette-preview .small {
+  display: block
+}
+
 .card-details h2 {
   font-size: 1.6rem
 }

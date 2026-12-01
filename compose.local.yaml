@@ -3,10 +3,10 @@
 services:
   api:
     environment:
-      APP_ORIGIN: http://localhost:${LOCAL_HTTP_PORT:-8080}
+      APP_ORIGIN: http://localhost:${LOCAL_HTTP_PORT:-5173}
   proxy:
     environment:
       SITE_ADDRESS: ":80"
       TLS_SERVER_NAME: localhost
     ports: !override
-      - "127.0.0.1:${LOCAL_HTTP_PORT:-8080}:80"
+      - "127.0.0.1:${LOCAL_HTTP_PORT:-5173}:80"

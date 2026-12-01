@@ -1,13 +1,16 @@
 import {useEffect,useRef,useState} from 'react';
 import {api,post,put} from './api';
 import {CardView} from './CardView';
-import type {Appearance,Card,Passage,Settings,SettingsResult} from './types';
+import {PalettePreview} from './PalettePreview';
+import type {Appearance,Card,Passage,Settings,SettingsResult,Palette} from './types';
 
 export function Create({onToday}:{onToday:()=>void}){
  const [settings,setSettings]=useState<Settings|null>(null);
  const [appearance,setAppearance]=useState<Appearance|null>(null);
  const [mode,setMode]=useState<'lookup'|'summary'>('lookup');
  const [reference,setReference]=useState('Psalm 23:1');
+ const [lookupLanguage,setLookupLanguage]=useState<'auto'|'en'|'fr'>('auto');
+ const [palette,setPalette]=useState<Palette>();
  const [source,setSource]=useState('');
  const [language,setLanguage]=useState<'auto'|'en'|'fr'>('auto');
  const [passage,setPassage]=useState<Passage|null>(null);
@@ -24,7 +27,7 @@ export function Create({onToday}:{onToday:()=>void}){
  const summarizing=!!summary&&!['review','failed'].includes(summary.status);
  const working=!!operation||summarizing;
 
- useEffect(()=>{api<SettingsResult>('/settings').then(r=>{setSettings(r.settings);setAppearance(r.settings.appearance);}).catch(e=>setError(e.message));},[]);
+ useEffect(()=>{api<SettingsResult>('/settings').then(r=>{setSettings(r.settings);setAppearance(r.settings.appearance);setPalette(r.todayPalette);if(editVersion.current===0&&r.settings.scripture.source==='lsg1910')setLookupLanguage('fr');}).catch(e=>setError(e.message));},[]);
  useEffect(()=>{
   let id:string|null=null;try{id=sessionStorage.getItem('daily-word-summary-draft');}catch{}
   if(!id)return;
@@ -49,7 +52,7 @@ export function Create({onToday}:{onToday:()=>void}){
  function rememberDraft(id:string|null){try{if(id)sessionStorage.setItem('daily-word-summary-draft',id);else sessionStorage.removeItem('daily-word-summary-draft');}catch{}}
  function changeAppearance(value:Appearance){setAppearance(value);setResult(null);setPreview(null);requestKey.current=crypto.randomUUID();}
  function changed(){editVersion.current++;rememberDraft(null);setPassage(null);setSummary(null);setPreview(null);setResult(null);setMessage('');setError('');requestKey.current=crypto.randomUUID();summaryKey.current=crypto.randomUUID();}
- function selectMode(next:'lookup'|'summary'){setMode(next);setReference(next==='lookup'?'Psalm 23:1':'');changed();}
+ function selectMode(next:'lookup'|'summary'){setMode(next);setReference(next==='lookup'?(settings?.scripture.source==='lsg1910'?'Psaume 23:1':'Psalm 23:1'):'');changed();}
  async function review(){
   setError('');setOperation('review');
   try{
@@ -61,7 +64,7 @@ export function Create({onToday}:{onToday:()=>void}){
     rememberDraft(queued.id);setPassage(null);setPreview(null);setResult(null);receiveSummary(await api<Card>(`/cards/${queued.id}`));
     summaryKey.current=crypto.randomUUID();
    }else{
-    setPassage(await api<Passage>(`/lookup?reference=${encodeURIComponent(reference)}`));
+    setPassage(await api<Passage>(`/lookup?reference=${encodeURIComponent(reference)}&language=${lookupLanguage}`));
     requestKey.current=crypto.randomUUID();
    }
   }catch(e){setError((e as Error).message);}finally{setOperation('');}
@@ -70,7 +73,7 @@ export function Create({onToday}:{onToday:()=>void}){
   if(!passage||!appearance)return;
   setError('');setOperation(previewOnly?'preview':intent==='date'?'override':'generate');
   try{
-   if(intent==='date'&&!previewOnly){await put(`/overrides/${date}`,{reference:passage.reference,confirmed:true});setMessage(`Confirmed for ${date}. Automatic selection resumes afterward.`);return;}
+   if(intent==='date'&&!previewOnly){await put(`/overrides/${date}`,{reference:passage.reference,language:passage.language,confirmed:true});setMessage(`Confirmed for ${date}. Automatic selection resumes afterward.`);return;}
    const summaryId=mode==='summary'?summary?.id:undefined;
    const queued=await post<{id:string}>(previewOnly?'/preview':'/cards',previewOnly
     ?{passage,appearance,summaryId}
@@ -95,7 +98,8 @@ export function Create({onToday}:{onToday:()=>void}){
     <button disabled={working} className={mode==='lookup'?'selected':''} onClick={()=>selectMode('lookup')}>Look up scripture</button>
     <button disabled={working} className={mode==='summary'?'selected':''} onClick={()=>selectMode('summary')}>Summarize a passage</button>
    </div>}
-   <label>{mode==='summary'?'Passage reference or title (optional)':'Verse reference'}<input disabled={working} maxLength={180} value={reference} placeholder={mode==='summary'?'John 15:1–17 / Jean 15:1–17':'Psalm 23:1'} onChange={e=>{setReference(e.target.value);changed();}}/></label>
+   <label>{mode==='summary'?'Passage reference or title (optional)':'Verse reference · English or French'}<input disabled={working} maxLength={180} value={reference} placeholder={mode==='summary'?'John 15:1–17 / Jean 15:1–17':'Jean 3:16 / Psaume 23:1 / John 3:16'} onChange={e=>{setReference(e.target.value);changed();}}/></label>
+   {mode==='lookup'&&<><label>Verse language<select disabled={working} value={lookupLanguage} onChange={e=>{setLookupLanguage(e.target.value as typeof lookupLanguage);changed();}}><option value="auto">Automatic · from the reference</option><option value="fr">Français · Louis Segond 1910</option><option value="en">English · World English Bible</option></select></label><p className="small muted">French names such as Jean, Psaumes and Ésaïe resolve in French automatically. Choose the language for names shared by both languages, such as Job or Daniel.</p></>}
    {mode==='summary'&&<>
     <label>Your passage or reading notes<textarea disabled={working} rows={9} maxLength={30000} value={source} onChange={e=>{setSource(e.target.value);changed();}} placeholder="Paste a whole passage or describe what you read, in English or French. / Collez un passage entier ou vos notes de lecture en français ou en anglais."/></label>
     <label>Summary language<select disabled={working} value={language} onChange={e=>{setLanguage(e.target.value as typeof language);changed();}}><option value="auto">Same as my passage · English or French</option><option value="en">English</option><option value="fr">Français</option></select></label>
@@ -106,6 +110,8 @@ export function Create({onToday}:{onToday:()=>void}){
    {summary?.status==='failed'&&<p className="error" role="alert">{summary.error} Use Retry summary to try again.</p>}
    {passage&&<section className="verse-review"><p className="eyebrow">{mode==='summary'?'REVIEW YOUR SUMMARY · TWO SENTENCES':'REVIEW BEFORE YOU CREATE'}</p><blockquote>{passage.text}</blockquote><p>{passage.reference} · {passage.translation}</p>{mode==='summary'&&<p className="small muted">AI paraphrase of your reading, not a direct Bible quotation. Generating the card confirms this summary.</p>}</section>}
    {intent==='now'&&appearance&&<>
+    <label>Card colors<select disabled={working} value={appearance.colorMode||'daily'} onChange={e=>changeAppearance({...appearance,colorMode:e.target.value as Appearance['colorMode']})}><option value="daily">Random daily color combinations</option><option value="custom">My custom colors from Settings</option></select></label>
+    {appearance.colorMode!=='custom'&&<PalettePreview palette={palette}/>}
     <label>Art direction<select disabled={working} value={appearance.preset} onChange={e=>changeAppearance({...appearance,preset:e.target.value as Appearance['preset']})}><option value="african">African landscapes</option><option value="botanical">Botanical illustration</option><option value="paper">Minimal paper</option></select></label>
     <label>Card finish<select disabled={working} value={appearance.decoration||'auto'} onChange={e=>changeAppearance({...appearance,decoration:e.target.value as Appearance['decoration']})}><option value="auto">Match the artwork</option><option value="sunburst">Sunburst & woven corners</option><option value="leaves">Botanical flourishes</option><option value="classic">Classic fine linework</option><option value="none">Simple · no ornaments</option></select></label>
     <label>Format<select disabled={working} value={`${appearance.width}x${appearance.height}`} onChange={e=>{const [width,height]=e.target.value.split('x').map(Number);changeAppearance({...appearance,width,height});}}><option value="1080x1080">Square · 1080 × 1080</option><option value="1080x1920">WhatsApp Status · 1080 × 1920</option>{!['1080x1080','1080x1920'].includes(`${appearance.width}x${appearance.height}`)&&<option value={`${appearance.width}x${appearance.height}`}>Settings format · {appearance.width} × {appearance.height}</option>}</select></label>

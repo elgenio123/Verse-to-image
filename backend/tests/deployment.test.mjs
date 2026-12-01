@@ -75,6 +75,6 @@ test('local mode persists across Compose/password resets and switches back safel
   await run(process.execPath,[f.config,'--origin','https://198.51.100.20','--update-origin']);
   const remote=parseEnv(await readFile(join(f.root,'.env'),'utf8'));assert.equal(remote.COMPOSE_FILE,'compose.yaml');assert.equal(remote.APP_ENCRYPTION_KEY,original.APP_ENCRYPTION_KEY);assert.equal(remote.ADMIN_PASSWORD_HASH,reset.ADMIN_PASSWORD_HASH);
   await rm(join(f.root,'.env'));await run('/bin/bash',[script],options);
-  const initial=parseEnv(await readFile(join(f.root,'.env'),'utf8'));assert.equal(initial.APP_ORIGIN,'http://localhost:8080');assert.equal(initial.COMPOSE_FILE,['compose.yaml','compose.local.yaml'].join(delimiter));assert.equal((await stat(join(f.root,'.env'))).mode&0o777,0o600);
+  const initial=parseEnv(await readFile(join(f.root,'.env'),'utf8'));assert.equal(initial.APP_ORIGIN,'http://localhost:5173');assert.equal(initial.LOCAL_HTTP_PORT,'5173');assert.equal(initial.COMPOSE_FILE,['compose.yaml','compose.local.yaml'].join(delimiter));assert.equal((await stat(join(f.root,'.env'))).mode&0o777,0o600);
  }finally{await f.cleanup();}
 });

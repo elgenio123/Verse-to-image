@@ -1,0 +1,711 @@
+[
+  {
+    "id": "GEN",
+    "en": "Genesis",
+    "fr": "Genèse",
+    "enAliases": [
+      "Gen"
+    ],
+    "frAliases": [
+      "Gn",
+      "Gen"
+    ],
+    "vpl": "GEN"
+  },
+  {
+    "id": "EXO",
+    "en": "Exodus",
+    "fr": "Exode",
+    "enAliases": [
+      "Exod",
+      "Ex"
+    ],
+    "frAliases": [
+      "Ex"
+    ],
+    "vpl": "EXO"
+  },
+  {
+    "id": "LEV",
+    "en": "Leviticus",
+    "fr": "Lévitique",
+    "enAliases": [
+      "Lev"
+    ],
+    "frAliases": [
+      "Lv",
+      "Lev"
+    ],
+    "vpl": "LEV"
+  },
+  {
+    "id": "NUM",
+    "en": "Numbers",
+    "fr": "Nombres",
+    "enAliases": [
+      "Num"
+    ],
+    "frAliases": [
+      "Nb"
+    ],
+    "vpl": "NUM"
+  },
+  {
+    "id": "DEU",
+    "en": "Deuteronomy",
+    "fr": "Deutéronome",
+    "enAliases": [
+      "Deut"
+    ],
+    "frAliases": [
+      "Dt",
+      "Deut"
+    ],
+    "vpl": "DEU"
+  },
+  {
+    "id": "JOS",
+    "en": "Joshua",
+    "fr": "Josué",
+    "enAliases": [],
+    "frAliases": [
+      "Jos"
+    ],
+    "vpl": "JOS"
+  },
+  {
+    "id": "JDG",
+    "en": "Judges",
+    "fr": "Juges",
+    "enAliases": [],
+    "frAliases": [
+      "Jg"
+    ],
+    "vpl": "JDG"
+  },
+  {
+    "id": "RUT",
+    "en": "Ruth",
+    "fr": "Ruth",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "RUT"
+  },
+  {
+    "id": "1SA",
+    "en": "1 Samuel",
+    "fr": "1 Samuel",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "1SA"
+  },
+  {
+    "id": "2SA",
+    "en": "2 Samuel",
+    "fr": "2 Samuel",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "2SA"
+  },
+  {
+    "id": "1KI",
+    "en": "1 Kings",
+    "fr": "1 Rois",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "1KI"
+  },
+  {
+    "id": "2KI",
+    "en": "2 Kings",
+    "fr": "2 Rois",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "2KI"
+  },
+  {
+    "id": "1CH",
+    "en": "1 Chronicles",
+    "fr": "1 Chroniques",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "1CH"
+  },
+  {
+    "id": "2CH",
+    "en": "2 Chronicles",
+    "fr": "2 Chroniques",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "2CH"
+  },
+  {
+    "id": "EZR",
+    "en": "Ezra",
+    "fr": "Esdras",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "EZR"
+  },
+  {
+    "id": "NEH",
+    "en": "Nehemiah",
+    "fr": "Néhémie",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "NEH"
+  },
+  {
+    "id": "EST",
+    "en": "Esther",
+    "fr": "Esther",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "EST"
+  },
+  {
+    "id": "JOB",
+    "en": "Job",
+    "fr": "Job",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "JOB"
+  },
+  {
+    "id": "PSA",
+    "en": "Psalms",
+    "fr": "Psaumes",
+    "enAliases": [
+      "Psalm",
+      "Ps",
+      "Psa"
+    ],
+    "frAliases": [
+      "Psaume",
+      "Ps",
+      "Psa"
+    ],
+    "vpl": "PSA"
+  },
+  {
+    "id": "PRO",
+    "en": "Proverbs",
+    "fr": "Proverbes",
+    "enAliases": [
+      "Prov"
+    ],
+    "frAliases": [
+      "Pr",
+      "Prov"
+    ],
+    "vpl": "PRO"
+  },
+  {
+    "id": "ECC",
+    "en": "Ecclesiastes",
+    "fr": "Ecclésiaste",
+    "enAliases": [],
+    "frAliases": [
+      "Ec",
+      "Eccl"
+    ],
+    "vpl": "ECC"
+  },
+  {
+    "id": "SNG",
+    "en": "Song of Solomon",
+    "fr": "Cantique des cantiques",
+    "enAliases": [
+      "Song of Songs",
+      "Song"
+    ],
+    "frAliases": [
+      "Cantique",
+      "Cantiques",
+      "Ct"
+    ],
+    "vpl": "SOL"
+  },
+  {
+    "id": "ISA",
+    "en": "Isaiah",
+    "fr": "Ésaïe",
+    "enAliases": [
+      "Isa"
+    ],
+    "frAliases": [
+      "Isaïe",
+      "Es",
+      "Esai"
+    ],
+    "vpl": "ISA"
+  },
+  {
+    "id": "JER",
+    "en": "Jeremiah",
+    "fr": "Jérémie",
+    "enAliases": [
+      "Jer"
+    ],
+    "frAliases": [
+      "Jr",
+      "Jer"
+    ],
+    "vpl": "JER"
+  },
+  {
+    "id": "LAM",
+    "en": "Lamentations",
+    "fr": "Lamentations",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "LAM"
+  },
+  {
+    "id": "EZK",
+    "en": "Ezekiel",
+    "fr": "Ézékiel",
+    "enAliases": [
+      "Ezek"
+    ],
+    "frAliases": [
+      "Ez",
+      "Ezechiel"
+    ],
+    "vpl": "EZE"
+  },
+  {
+    "id": "DAN",
+    "en": "Daniel",
+    "fr": "Daniel",
+    "enAliases": [
+      "Dan"
+    ],
+    "frAliases": [
+      "Dn"
+    ],
+    "vpl": "DAN"
+  },
+  {
+    "id": "HOS",
+    "en": "Hosea",
+    "fr": "Osée",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "HOS"
+  },
+  {
+    "id": "JOL",
+    "en": "Joel",
+    "fr": "Joël",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "JOE"
+  },
+  {
+    "id": "AMO",
+    "en": "Amos",
+    "fr": "Amos",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "AMO"
+  },
+  {
+    "id": "OBA",
+    "en": "Obadiah",
+    "fr": "Abdias",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "OBA"
+  },
+  {
+    "id": "JON",
+    "en": "Jonah",
+    "fr": "Jonas",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "JON"
+  },
+  {
+    "id": "MIC",
+    "en": "Micah",
+    "fr": "Michée",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "MIC"
+  },
+  {
+    "id": "NAM",
+    "en": "Nahum",
+    "fr": "Nahum",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "NAH"
+  },
+  {
+    "id": "HAB",
+    "en": "Habakkuk",
+    "fr": "Habacuc",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "HAB"
+  },
+  {
+    "id": "ZEP",
+    "en": "Zephaniah",
+    "fr": "Sophonie",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "ZEP"
+  },
+  {
+    "id": "HAG",
+    "en": "Haggai",
+    "fr": "Aggée",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "HAG"
+  },
+  {
+    "id": "ZEC",
+    "en": "Zechariah",
+    "fr": "Zacharie",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "ZEC"
+  },
+  {
+    "id": "MAL",
+    "en": "Malachi",
+    "fr": "Malachie",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "MAL"
+  },
+  {
+    "id": "MAT",
+    "en": "Matthew",
+    "fr": "Matthieu",
+    "enAliases": [
+      "Matt",
+      "Mt"
+    ],
+    "frAliases": [
+      "Mt",
+      "Matt"
+    ],
+    "vpl": "MAT"
+  },
+  {
+    "id": "MRK",
+    "en": "Mark",
+    "fr": "Marc",
+    "enAliases": [
+      "Mk"
+    ],
+    "frAliases": [
+      "Mc"
+    ],
+    "vpl": "MAR"
+  },
+  {
+    "id": "LUK",
+    "en": "Luke",
+    "fr": "Luc",
+    "enAliases": [
+      "Lk"
+    ],
+    "frAliases": [
+      "Lc"
+    ],
+    "vpl": "LUK"
+  },
+  {
+    "id": "JHN",
+    "en": "John",
+    "fr": "Jean",
+    "enAliases": [
+      "Jn",
+      "Jhn"
+    ],
+    "frAliases": [
+      "Jn"
+    ],
+    "vpl": "JOH"
+  },
+  {
+    "id": "ACT",
+    "en": "Acts",
+    "fr": "Actes",
+    "enAliases": [
+      "Acts"
+    ],
+    "frAliases": [
+      "Ac"
+    ],
+    "vpl": "ACT"
+  },
+  {
+    "id": "ROM",
+    "en": "Romans",
+    "fr": "Romains",
+    "enAliases": [
+      "Rom"
+    ],
+    "frAliases": [
+      "Rm"
+    ],
+    "vpl": "ROM"
+  },
+  {
+    "id": "1CO",
+    "en": "1 Corinthians",
+    "fr": "1 Corinthiens",
+    "enAliases": [
+      "1 Cor"
+    ],
+    "frAliases": [
+      "1 Co",
+      "1 Cor"
+    ],
+    "vpl": "1CO"
+  },
+  {
+    "id": "2CO",
+    "en": "2 Corinthians",
+    "fr": "2 Corinthiens",
+    "enAliases": [
+      "2 Cor"
+    ],
+    "frAliases": [
+      "2 Co",
+      "2 Cor"
+    ],
+    "vpl": "2CO"
+  },
+  {
+    "id": "GAL",
+    "en": "Galatians",
+    "fr": "Galates",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "GAL"
+  },
+  {
+    "id": "EPH",
+    "en": "Ephesians",
+    "fr": "Éphésiens",
+    "enAliases": [
+      "Eph"
+    ],
+    "frAliases": [
+      "Ep",
+      "Eph"
+    ],
+    "vpl": "EPH"
+  },
+  {
+    "id": "PHP",
+    "en": "Philippians",
+    "fr": "Philippiens",
+    "enAliases": [
+      "Phil"
+    ],
+    "frAliases": [
+      "Ph",
+      "Phil"
+    ],
+    "vpl": "PHI"
+  },
+  {
+    "id": "COL",
+    "en": "Colossians",
+    "fr": "Colossiens",
+    "enAliases": [
+      "Col"
+    ],
+    "frAliases": [
+      "Col"
+    ],
+    "vpl": "COL"
+  },
+  {
+    "id": "1TH",
+    "en": "1 Thessalonians",
+    "fr": "1 Thessaloniciens",
+    "enAliases": [
+      "1 Thess"
+    ],
+    "frAliases": [
+      "1 Th"
+    ],
+    "vpl": "1TH"
+  },
+  {
+    "id": "2TH",
+    "en": "2 Thessalonians",
+    "fr": "2 Thessaloniciens",
+    "enAliases": [
+      "2 Thess"
+    ],
+    "frAliases": [
+      "2 Th"
+    ],
+    "vpl": "2TH"
+  },
+  {
+    "id": "1TI",
+    "en": "1 Timothy",
+    "fr": "1 Timothée",
+    "enAliases": [
+      "1 Tim"
+    ],
+    "frAliases": [
+      "1 Tm",
+      "1 Tim"
+    ],
+    "vpl": "1TI"
+  },
+  {
+    "id": "2TI",
+    "en": "2 Timothy",
+    "fr": "2 Timothée",
+    "enAliases": [
+      "2 Tim"
+    ],
+    "frAliases": [
+      "2 Tm",
+      "2 Tim"
+    ],
+    "vpl": "2TI"
+  },
+  {
+    "id": "TIT",
+    "en": "Titus",
+    "fr": "Tite",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "TIT"
+  },
+  {
+    "id": "PHM",
+    "en": "Philemon",
+    "fr": "Philémon",
+    "enAliases": [
+      "Phlm"
+    ],
+    "frAliases": [
+      "Phm"
+    ],
+    "vpl": "PHM"
+  },
+  {
+    "id": "HEB",
+    "en": "Hebrews",
+    "fr": "Hébreux",
+    "enAliases": [
+      "Heb"
+    ],
+    "frAliases": [
+      "He",
+      "Heb"
+    ],
+    "vpl": "HEB"
+  },
+  {
+    "id": "JAS",
+    "en": "James",
+    "fr": "Jacques",
+    "enAliases": [
+      "Jas"
+    ],
+    "frAliases": [
+      "Jc",
+      "Jac"
+    ],
+    "vpl": "JAM"
+  },
+  {
+    "id": "1PE",
+    "en": "1 Peter",
+    "fr": "1 Pierre",
+    "enAliases": [
+      "1 Pet"
+    ],
+    "frAliases": [
+      "1 P",
+      "1 Pi"
+    ],
+    "vpl": "1PE"
+  },
+  {
+    "id": "2PE",
+    "en": "2 Peter",
+    "fr": "2 Pierre",
+    "enAliases": [
+      "2 Pet"
+    ],
+    "frAliases": [
+      "2 P",
+      "2 Pi"
+    ],
+    "vpl": "2PE"
+  },
+  {
+    "id": "1JN",
+    "en": "1 John",
+    "fr": "1 Jean",
+    "enAliases": [
+      "1 Jn"
+    ],
+    "frAliases": [
+      "1 Jn"
+    ],
+    "vpl": "1JO"
+  },
+  {
+    "id": "2JN",
+    "en": "2 John",
+    "fr": "2 Jean",
+    "enAliases": [
+      "2 Jn"
+    ],
+    "frAliases": [
+      "2 Jn"
+    ],
+    "vpl": "2JO"
+  },
+  {
+    "id": "3JN",
+    "en": "3 John",
+    "fr": "3 Jean",
+    "enAliases": [
+      "3 Jn"
+    ],
+    "frAliases": [
+      "3 Jn"
+    ],
+    "vpl": "3JO"
+  },
+  {
+    "id": "JUD",
+    "en": "Jude",
+    "fr": "Jude",
+    "enAliases": [],
+    "frAliases": [],
+    "vpl": "JUD"
+  },
+  {
+    "id": "REV",
+    "en": "Revelation",
+    "fr": "Apocalypse",
+    "enAliases": [
+      "Rev"
+    ],
+    "frAliases": [
+      "Ap",
+      "Apoc"
+    ],
+    "vpl": "REV"
+  }
+]

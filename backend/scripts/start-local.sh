@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-local_port=${LOCAL_HTTP_PORT:-8080}
+local_port=${LOCAL_HTTP_PORT:-5173}
 build_option=--build
 while [[ $# -gt 0 ]]; do
  case "$1" in
   --port) local_port=${2:?Missing port};shift 2;;
   --no-build) build_option=--no-build;shift;;
-  *) echo 'Usage: bash backend/scripts/start-local.sh [--port 8080] [--no-build]' >&2;exit 1;;
+  *) echo 'Usage: bash backend/scripts/start-local.sh [--port 5173] [--no-build]' >&2;exit 1;;
  esac
 done
 [[ "$local_port" =~ ^[1-9][0-9]{0,4}$ ]] && ((local_port<=65535)) || { echo 'Choose a port from 1 to 65535.' >&2;exit 1; }

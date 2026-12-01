@@ -5,11 +5,11 @@ import {fileURLToPath} from 'node:url';
 import {resolve,dirname,delimiter} from 'node:path';
 const args=process.argv.slice(2),local=args.includes('--local');
 const option=name=>args.includes(name)?args[args.indexOf(name)+1]:undefined;
-const port=option('--port')||'8080';
+const port=option('--port')||'5173';
 if(local&&(!/^[1-9]\d{0,4}$/.test(port)||Number(port)>65535))throw new Error('Choose a local port from 1 to 65535.');
 if(local&&args.includes('--origin'))throw new Error('Choose either --local or --origin.');
 const origin=local?`http://localhost:${port}`:option('--origin');
-if(!origin){console.error('Usage: node backend/scripts/configure.mjs --local [--port 8080]\n   or: node backend/scripts/configure.mjs --origin https://ELASTIC_IP [--update-origin]');process.exit(1);}
+if(!origin){console.error('Usage: node backend/scripts/configure.mjs --local [--port 5173]\n   or: node backend/scripts/configure.mjs --origin https://ELASTIC_IP [--update-origin]');process.exit(1);}
 const url=new URL(origin);if(!['http:','https:'].includes(url.protocol)||url.origin!==origin)throw new Error('Use an HTTP(S) origin with no path or trailing slash.');
 const target=resolve(dirname(fileURLToPath(import.meta.url)),'../..','.env');
 const addresses={APP_ORIGIN:origin,SITE_ADDRESS:origin,TLS_SERVER_NAME:url.hostname};

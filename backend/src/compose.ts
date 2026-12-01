@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { Appearance,Passage } from './model.js';
 import { AppError } from './errors.js';
 import { assertGlyphs } from './glyphs.js';
+import {selectedPalette} from './palettes.js';
 sharp.concurrency(1);sharp.cache({memory:16,files:0,items:32});
 export const MAX_IMAGE_BYTES=100000;
 const escape=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
@@ -14,7 +15,7 @@ export async function compress(image:Buffer):Promise<Buffer>{
  }
  throw new AppError('IMAGE_SIZE','This card cannot fit within 100 KB. Choose a smaller format or a simpler background before publishing.');
 }
-export async function fallback(preset:string,width:number,height:number){return sharp(await readFile(`assets/${preset}.svg`)).resize(width,height,{fit:'cover'}).png().toBuffer();}
+export async function fallback(preset:string,width:number,height:number,a?:Appearance){let svg=await readFile(`assets/${preset}.svg`,'utf8');const palette=a&&selectedPalette(a);if(palette){const [light,primary,accent,dark]=palette.backgroundColors;const tones=preset==='african'?[light,accent,primary,accent,primary,accent,primary,dark,dark,dark,light]:preset==='botanical'?[light,dark,primary,accent]:[light,primary,accent];const replacements=new Map([...new Set(svg.match(/#[0-9a-f]{6}/gi)||[])].map((c,i)=>[c,tones[i%tones.length]]));svg=svg.replace(/#[0-9a-f]{6}/gi,c=>replacements.get(c)||c);}return sharp(Buffer.from(svg)).resize(width,height,{fit:'cover'}).png().toBuffer();}
 async function textRaster(text:string,size:number,width:number,a:Appearance,font:'serif'|'sans'=a.font){
  return sharp({text:{text:`<span foreground="${a.textColor}">${escape(text)}</span>`,font:`DejaVu ${font==='serif'?'Serif':'Sans'} ${size}`,fontfile:resolve(`assets/fonts/DejaVu${font==='serif'?'Serif':'Sans'}.ttf`),width,align:a.align,wrap:'word-char',spacing:Math.round(size*.2),rgba:true,dpi:72}}).png().toBuffer({resolveWithObject:true});
 }

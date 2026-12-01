@@ -22,12 +22,13 @@ import {
   passageSchema,
   summaryInputSchema,
 } from "./model.js";
-import { collection, lookup, corpusAvailable } from "./scripture.js";
+import { collection, lookup, corpusAvailable, frenchCorpusAvailable } from "./scripture.js";
 import { localClock } from "./schedule.js";
 import { Engine, type Job } from "./engine.js";
 import { AppError, message } from "./errors.js";
 import { testOpenrouter } from "./providers.js";
 import { isTwoSentenceSummary } from "./summary.js";
+import {dailyPalette,palettes,resolveAppearance} from "./palettes.js";
 export function createApp(
   cfg: ReturnType<typeof config>,
   db: DB,
@@ -211,8 +212,12 @@ export function createApp(
       const names = (await db.query("SELECT name FROM secrets")).rows.map(
         (x) => x.name,
       );
+      const settings = await getSettings(db);
+      const paletteDate = localClock(new Date(), settings.schedule.timezone).date;
       res.json({
-        settings: await getSettings(db),
+        settings,
+        todayPalette: { ...dailyPalette(paletteDate), date: paletteDate },
+        colorPalettes: palettes,
         defaults,
         credentials: {
           openrouter: names.includes("openrouter"),
@@ -220,6 +225,7 @@ export function createApp(
         },
         scripture: {
           fullBible: corpusAvailable,
+          frenchBible: frenchCorpusAvailable,
           curatedCount: collection.length,
         },
         scheduler:
@@ -289,10 +295,11 @@ export function createApp(
   app.post(
     "/api/test-telegram",
     asyncRoute(async (_req, res) => {
+      const settings = await getSettings(db);
       const card = await engine.insert(
         db,
-        lookup("Psalm 23:1"),
-        await getSettings(db),
+        lookup("Psalm 23:1", {language:settings.scripture.source==='lsg1910'?'fr':'en'}),
+        settings,
         "test",
       );
       res.status(202).json({ id: card.id });
@@ -309,7 +316,11 @@ export function createApp(
   app.get(
     "/api/lookup",
     asyncRoute(async (req, res) => {
-      res.json(lookup(z.string().max(180).parse(req.query.reference)));
+      const s = await getSettings(db);
+      res.json(lookup(z.string().max(180).parse(req.query.reference), {
+        language: z.enum(['auto','en','fr']).parse(req.query.language || 'auto'),
+        defaultLanguage: s.scripture.source === 'lsg1910' ? 'fr' : 'en',
+      }));
     }),
   );
   const dateSchema = z
@@ -336,9 +347,10 @@ export function createApp(
     asyncRoute(async (req, res) => {
       const date = dateSchema.parse(req.params.date);
       const input = z
-        .object({ reference: z.string().max(180), confirmed: z.literal(true) })
+        .object({ reference: z.string().max(180), language:z.enum(['en','fr']).optional(), confirmed: z.literal(true) })
         .parse(req.body);
-      const passage = lookup(input.reference);
+      const settings = await getSettings(db);
+      const passage = lookup(input.reference, {language:input.language, defaultLanguage:settings.scripture.source==='lsg1910'?'fr':'en'});
       await transaction(db, async (c) => {
         const s = (await c.query("SELECT value FROM settings WHERE id=true"))
           .rows[0].value;
@@ -506,14 +518,14 @@ export function createApp(
         input.mode === "summary"
           ? await reviewedSummary(z.string().uuid().parse(input.summaryId))
           : null;
+      const s = await getSettings(db);
       const passage = summary
         ? {
             text: summary.text,
             reference: summary.reference,
             translation: summary.translation,
           }
-        : lookup(input.passage.reference);
-      const s = await getSettings(db);
+        : lookup(input.passage.reference, {language:input.passage.language || (input.passage.translation==='Louis Segond 1910'?'fr':'auto'),defaultLanguage:s.scripture.source==='lsg1910'?'fr':'en'});
       if (input.appearance) s.appearance = input.appearance;
       await queueSpace();
       const card = await engine.insert(
@@ -550,7 +562,7 @@ export function createApp(
             reference: summary.reference,
             translation: summary.translation,
           }
-        : input.passage || lookup("Psalm 23:1");
+        : input.passage || lookup("Psalm 23:1", {language:s.scripture.source==='lsg1910'?'fr':'en'});
       const card = await engine.insert(
         db,
         p,
@@ -579,12 +591,12 @@ export function createApp(
         ? appearanceSchema.parse(req.body.appearance)
         : card.appearance;
       const s = await getSettings(db);
-      s.appearance = appearance;
+      s.appearance = resolveAppearance(appearance, card.local_date || localClock(new Date(card.created_at),s.schedule.timezone).date);
       if (["preview", "test"].includes(card.kind))
         s.openrouter.fallback = "always";
       await db.query(
         "UPDATE cards SET status='queued',error=NULL,appearance=$2,generation_config=$3,updated_at=now() WHERE id=$1 AND status='failed'",
-        [id, JSON.stringify(appearance), JSON.stringify(s)],
+        [id, JSON.stringify(s.appearance), JSON.stringify(s)],
       );
       res.json({ id });
     }),

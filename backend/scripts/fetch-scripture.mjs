@@ -1,17 +1,42 @@
-// Public-domain WEB text. Only run during image builds/setup, never on a request path.
+// Build/setup only. Both public-domain translations are served offline at runtime.
 import {writeFile,mkdir,readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-const url='https://raw.githubusercontent.com/thiagobodruk/bible/master/json/en_web.json';
-// Reuse a previously installed corpus, including one recovered from a running
-// application image. UI/compositor rebuilds must not depend on a new download.
-if(!process.argv.includes('--refresh')){
- try{const existing=JSON.parse(await readFile('assets/web.json','utf8'));const provenance=JSON.parse(await readFile('assets/web.provenance.json','utf8'));const books=Object.values(existing);if(provenance.url===url&&books.length===66&&books.every(chapters=>Array.isArray(chapters)&&chapters.every(verses=>Array.isArray(verses)&&verses.every(v=>typeof v==='string')))&&existing.Psalms?.[22]?.[0]?.includes('shepherd')){console.log('Using the installed local World English Bible corpus.');process.exit(0);}}catch{}
+import {inflateRawSync} from 'node:zlib';
+const books=JSON.parse(await readFile('assets/books.json','utf8'));
+const webUrl='https://raw.githubusercontent.com/thiagobodruk/bible/master/json/en_web.json';
+const frenchUrl='https://ebible.org/Scriptures/fraLSG_vpl.zip';
+const refresh=process.argv.includes('--refresh');
+async function installed(name,url,check){
+ if(refresh)return false;
+ try{const data=JSON.parse(await readFile(`assets/${name}.json`,'utf8')),provenance=JSON.parse(await readFile(`assets/${name}.provenance.json`,'utf8'));return provenance.url===url&&Object.keys(data).length===66&&Object.values(data).every(ch=>Array.isArray(ch)&&ch.every(v=>Array.isArray(v)&&v.length&&v.every(t=>typeof t==='string')))&&check(data);}catch{return false;}
 }
-const r=await fetch(url,{signal:AbortSignal.timeout(90000)});if(!r.ok)throw new Error(`Scripture download failed (${r.status})`);
-const bytes=Buffer.from(await r.arrayBuffer());const books=JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/,''));
-if(!Array.isArray(books)||books.length<66||!books.every(b=>Array.isArray(b.chapters)))throw new Error('Unexpected WEB corpus format');
-const names=['Genesis','Exodus','Leviticus','Numbers','Deuteronomy','Joshua','Judges','Ruth','1 Samuel','2 Samuel','1 Kings','2 Kings','1 Chronicles','2 Chronicles','Ezra','Nehemiah','Esther','Job','Psalms','Proverbs','Ecclesiastes','Song of Solomon','Isaiah','Jeremiah','Lamentations','Ezekiel','Daniel','Hosea','Joel','Amos','Obadiah','Jonah','Micah','Nahum','Habakkuk','Zephaniah','Haggai','Zechariah','Malachi','Matthew','Mark','Luke','John','Acts','Romans','1 Corinthians','2 Corinthians','Galatians','Ephesians','Philippians','Colossians','1 Thessalonians','2 Thessalonians','1 Timothy','2 Timothy','Titus','Philemon','Hebrews','James','1 Peter','2 Peter','1 John','2 John','3 John','Jude','Revelation'];
-const corpus=Object.fromEntries(books.slice(0,66).map((b,i)=>[names[i],b.chapters]));
-if(!corpus.Psalms[22][0].includes('shepherd'))throw new Error('WEB validation failed');
-await mkdir('assets',{recursive:true});await writeFile('assets/web.json',JSON.stringify(corpus));await writeFile('assets/web.provenance.json',JSON.stringify({url,downloadedAt:new Date().toISOString(),sha256:createHash('sha256').update(bytes).digest('hex'),license:'Public domain; World English Bible is a trademark. Source text is not modified.'},null,2));
-console.log('Installed local World English Bible (66 books).');
+async function download(url){const r=await fetch(url,{signal:AbortSignal.timeout(90000)});if(!r.ok)throw new Error(`Scripture download failed (${r.status})`);const bytes=Buffer.from(await r.arrayBuffer());if(bytes.length>30000000)throw new Error('Unexpected scripture archive size');return bytes;}
+async function save(name,data,url,bytes,license){await mkdir('assets',{recursive:true});await writeFile(`assets/${name}.json`,JSON.stringify(data));await writeFile(`assets/${name}.provenance.json`,JSON.stringify({url,downloadedAt:new Date().toISOString(),sha256:createHash('sha256').update(bytes).digest('hex'),license},null,2));}
+function zipText(zip,name){
+ let end=-1;for(let i=zip.length-22;i>=Math.max(0,zip.length-65558);i--)if(zip.readUInt32LE(i)===0x06054b50){end=i;break;}
+ if(end<0)throw new Error('Invalid scripture ZIP');let pos=zip.readUInt32LE(end+16);
+ for(let i=0;i<zip.readUInt16LE(end+10);i++){
+  if(zip.readUInt32LE(pos)!==0x02014b50)throw new Error('Invalid ZIP directory');
+  const method=zip.readUInt16LE(pos+10),size=zip.readUInt32LE(pos+20),n=zip.readUInt16LE(pos+28),extra=zip.readUInt16LE(pos+30),comment=zip.readUInt16LE(pos+32),local=zip.readUInt32LE(pos+42),entry=zip.subarray(pos+46,pos+46+n).toString('utf8');
+  if(entry===name){const start=local+30+zip.readUInt16LE(local+26)+zip.readUInt16LE(local+28),bytes=zip.subarray(start,start+size);if(method!==0&&method!==8)throw new Error('Unsupported scripture compression');return (method===8?inflateRawSync(bytes,{maxOutputLength:20000000}):bytes).toString('utf8').replace(/^\uFEFF/,'');}
+  pos+=46+n+extra+comment;
+ }
+ throw new Error('Scripture text not found in archive');
+}
+if(await installed('web',webUrl,data=>data.Psalms?.[22]?.[0]?.includes('shepherd'))){console.log('Using installed World English Bible.');}
+else{
+ const bytes=await download(webUrl),source=JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/,''));
+ if(!Array.isArray(source)||source.length!==66||!source.every(b=>Array.isArray(b.chapters)))throw new Error('Unexpected WEB corpus format');
+ const data=Object.fromEntries(books.map((b,i)=>[b.en,source[i].chapters]));if(!data.Psalms[22][0].includes('shepherd'))throw new Error('WEB validation failed');
+ await save('web',data,webUrl,bytes,'Public domain; World English Bible is a trademark. Source text is not modified.');console.log('Installed World English Bible (66 books).');
+}
+if(await installed('lsg1910',frenchUrl,data=>data.John?.[2]?.[15]?.includes('Dieu a tant aimé'))){console.log('Using installed Louis Segond 1910.');}
+else{
+ const flag=process.argv.indexOf('--french-zip'),bytes=flag>=0?await readFile(process.argv[flag+1]):await download(frenchUrl);
+ const text=zipText(bytes,'fraLSG_vpl.txt'),names=new Map(books.map(b=>[b.vpl||b.id,b.en])),data=Object.fromEntries(books.map(b=>[b.en,[]]));
+ for(const line of text.split(/\r?\n/)){const match=line.match(/^(\S+)\s+(\d+):(\d+)\s+(.+)$/u);if(!match||!names.has(match[1]))continue;const name=names.get(match[1]),chapter=Number(match[2])-1,verse=Number(match[3])-1;if(chapter<0||verse<0)continue;data[name][chapter]??=[];data[name][chapter][verse]=match[4];}
+ if(!data.John[2][15].includes('Dieu a tant aimé')||books.some(b=>!data[b.en].length))throw new Error('French scripture validation failed');
+ // An absent verse remains absent; it must never be invented or shifted.
+ for(const chapters of Object.values(data))for(const verses of chapters)for(let i=0;i<verses.length;i++)verses[i]??='';
+ await save('lsg1910',data,frenchUrl,bytes,'Louis Segond 1910; public domain. https://ebible.org/Scriptures/details.php?id=fraLSG. Verse text is not modified.');console.log('Installed Louis Segond 1910 (66 books).');
+}

@@ -4,7 +4,8 @@ import sharp from 'sharp';
 import { getSettings,getSecret,transaction,type DB } from './db.js';
 import { defaults,type Settings,type Passage,type Card,type SummaryInput } from './model.js';
 import { localClock,nextDate,due } from './schedule.js';
-import { selectVerse } from './scripture.js';
+import { selectVerse,lookup,canonicalReference } from './scripture.js';
+import {resolveAppearance} from './palettes.js';
 import { compose,compress,fallback } from './compose.js';
 import { generateBackground,telegramPhoto,summarizePassage } from './providers.js';
 import { AppError,message } from './errors.js';
@@ -20,6 +21,7 @@ export class Engine {
  await this.db.query('UPDATE worker SET card_id=NULL,lease=NULL,expires_at=NULL');
  }
  async insert(db:Queryable,p:Passage,settings:Settings,kind:Card['kind'],date:string|null=null,requestKey:string|null=null,theme:string|null=null,artDirection:string|null=null){
+ settings={...settings,appearance:resolveAppearance(settings.appearance,date||localClock(new Date(),settings.schedule.timezone).date)};
  const id=randomUUID();const preview=kind==='preview'||kind==='test';
  const row=await db.query(`INSERT INTO cards(id,request_key,kind,text,reference,translation,theme,local_date,appearance,generation_config,visibility,published,art_direction)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(request_key) DO UPDATE SET request_key=excluded.request_key RETURNING *`,[id,requestKey,kind,p.text,p.reference,p.translation,theme,date,JSON.stringify(settings.appearance),JSON.stringify({...settings,openrouter:{...settings.openrouter,fallback:preview?'always':settings.openrouter.fallback}}),preview?'private':settings.gallery.visibility,!preview&&settings.gallery.visibility==='public'&&settings.gallery.publication==='automatic',artDirection]);
@@ -47,7 +49,7 @@ export class Engine {
     const recent=(await c.query(`SELECT c.reference,c.theme FROM cards c JOIN daily_cards d ON d.card_id=c.id WHERE d.local_date>=$1::date-$2::integer AND d.local_date<=$1::date ORDER BY d.local_date DESC`,[cursor,s.scripture.repeatDays])).rows;
     const last=(await c.query('SELECT c.theme FROM cards c JOIN daily_cards d ON d.card_id=c.id WHERE d.local_date<$1 ORDER BY d.local_date DESC LIMIT 1',[cursor])).rows[0];
     const history=(await c.query('SELECT c.reference,max(d.local_date)::text AS last_used FROM cards c JOIN daily_cards d ON d.card_id=c.id GROUP BY c.reference')).rows;
-    try{const verse=selectVerse(s.scripture.themes,new Set(recent.map(r=>r.reference)),last?.theme||null,new Map(history.map(r=>[r.reference,r.last_used])));passage=verse;theme=verse.theme;}catch(e){await c.query('UPDATE scheduler SET error=$1 WHERE id=true',[message(e)]);break;}
+    try{const used=new Map<string,string>();for(const row of history){const ref=canonicalReference(row.reference);const previous=used.get(ref);if(!previous||previous<row.last_used)used.set(ref,row.last_used);}const verse=selectVerse(s.scripture.themes,new Set(recent.map(r=>canonicalReference(r.reference))),last?.theme||null,used);passage=lookup(verse.reference,{language:s.scripture.source==='lsg1910'?'fr':'en'});theme=verse.theme;}catch(e){await c.query('UPDATE scheduler SET error=$1 WHERE id=true',[message(e)]);break;}
    }
    const card=await this.insert(c as unknown as Queryable,passage,s,'daily',cursor,null,theme);
    await c.query('INSERT INTO daily_cards(local_date,card_id) VALUES($1,$2)',[cursor,card.id]);
@@ -91,8 +93,8 @@ export class Engine {
  try{
   const s=card.generation_config;let bytes:Buffer;let source=card.background_source;
   if(source){bytes=await readFile(this.path(job.id,true));}
-  else if(s.openrouter.fallback==='always'){bytes=await fallback(s.appearance.preset,s.appearance.width,s.appearance.height);source='local';}
-  else {try{bytes=await generateBackground(await getSecret(this.db,'openrouter',this.key),card,s,card.art_direction);source='openrouter';}catch(e){if(s.openrouter.fallback!=='on-error')throw e;bytes=await fallback(s.appearance.preset,s.appearance.width,s.appearance.height);source='local-fallback';}}
+  else if(s.openrouter.fallback==='always'){bytes=await fallback(s.appearance.preset,s.appearance.width,s.appearance.height,s.appearance);source='local';}
+  else {try{bytes=await generateBackground(await getSecret(this.db,'openrouter',this.key),card,s,card.art_direction);source='openrouter';}catch(e){if(s.openrouter.fallback!=='on-error')throw e;bytes=await fallback(s.appearance.preset,s.appearance.width,s.appearance.height,s.appearance);source='local-fallback';}}
   const meta=await sharp(bytes,{limitInputPixels:16000000}).metadata();if(!['png','jpeg','webp'].includes(meta.format||''))throw new AppError('IMAGE_FORMAT','The model returned an unsupported image. Select a raster image model.');
   await this.atomic(this.path(job.id,true),await compress(await sharp(bytes,{limitInputPixels:16000000}).resize(s.appearance.width,s.appearance.height,{fit:'cover'}).png().toBuffer()));
   await this.db.query("UPDATE cards SET background_source=$2,status='composing',updated_at=now() WHERE id=$1",[job.id,source]);return {...job,ok:true};

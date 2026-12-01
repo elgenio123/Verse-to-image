@@ -10,7 +10,8 @@ import sharp from 'sharp';
 import {PGlite} from '@electric-sql/pglite';
 import {defaults} from '../build/model.js';
 import {localClock,due} from '../build/schedule.js';
-import {lookup,selectVerse,collection} from '../build/scripture.js';
+import {lookup,selectVerse,collection,canonicalReference,bibleBooks,frenchCorpusAvailable} from '../build/scripture.js';
+import {palettes,dailyPalette,resolveAppearance} from '../build/palettes.js';
 import {compose,fallback,compress,cardReference} from '../build/compose.js';
 import {encrypt,decrypt,verifyPassword} from '../build/crypto.js';
 import {caption,generateBackground,testOpenrouter,summarizePassage,artPrompt} from '../build/providers.js';
@@ -52,6 +53,31 @@ test('lookup aliases, exact custom wording and strict repeat rotation',()=>{
  assert.equal(selectVerse([...defaults.scripture.themes],new Set([first.reference]),first.theme).theme,'hope');
  assert.notEqual(selectVerse(['peace'],new Set(),null,new Map([[first.reference,'2026-01-01']])).reference,first.reference);
  assert.throws(()=>selectVerse(['peace'],new Set(collection.map(v=>v.reference)),null),/repeat window/);
+});
+test('French references resolve offline to exact Louis Segond text, including ranges and shared names',()=>{
+ assert.ok(frenchCorpusAvailable);assert.equal(bibleBooks.length,66);
+ const jean=lookup('Jean 3:16');assert.equal(jean.language,'fr');assert.equal(jean.translation,'Louis Segond 1910');assert.equal(jean.reference,'Jean 3:16');assert.ok(jean.text.startsWith('Car Dieu a tant aimé le monde'));
+ assert.equal(lookup('Psaume 23:1').reference,'Psaumes 23:1');assert.ok(lookup('Psaumes 23:1').text.includes('mon berger'));
+ assert.equal(lookup('Esaie40:31').reference,'Ésaïe 40:31');assert.equal(lookup('I Jean 4:8').reference,'1 Jean 4:8');assert.equal(lookup('1Corinthiens13,4').language,'fr');
+ assert.equal(lookup('Jean 3:16–17').text,lookup('Jean 3:16').text+' '+lookup('Jean 3:17').text);
+ assert.equal(lookup('Daniel 1:1',{language:'fr'}).language,'fr');assert.equal(lookup('Job 1:1',{defaultLanguage:'fr'}).language,'fr');assert.equal(lookup('John 3:16',{language:'fr'}).reference,'Jean 3:16');
+ assert.equal(canonicalReference('Jean 3:16'),'John 3:16');assert.equal(canonicalReference('Psaume 23:1'),'Psalms 23:1');assert.equal(lookup('John 3:16').language,'en');
+ assert.throws(()=>lookup('Jean 3:999'),/does not exist/);assert.throws(()=>lookup('Unknown 1:1'),/Book not found/);
+});
+test('daily palettes change by local date, preserve custom colors and keep readable contrast',async()=>{
+ const luminance=hex=>{const rgb=hex.slice(1).match(/../g).map(v=>{const s=parseInt(v,16)/255;return s<=.04045?s/12.92:((s+.055)/1.055)**2.4;});return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];};
+ const all=new Set();
+ const firstDay=Math.floor(Date.parse('2026-12-01T00:00:00Z')/86400000/palettes.length)*palettes.length;
+ const dateAt=n=>new Date((firstDay+n)*86400000).toISOString().slice(0,10);
+ for(let day=0;day<palettes.length;day++){const date=dateAt(day),a=resolveAppearance(defaults.appearance,date);all.add(a.paletteId);assert.equal(a.paletteDate,date);assert.deepEqual(resolveAppearance(defaults.appearance,date),a);const values=[luminance(a.textColor),luminance(a.panelColor)].sort((a,b)=>a-b);assert.ok((values[1]+.05)/(values[0]+.05)>=4.5);}
+ for(let day=0;day<40;day++)assert.notEqual(dailyPalette(dateAt(day),'installation-a').id,dailyPalette(dateAt(day+1),'installation-a').id);
+ const order=(offset,seed)=>Array.from({length:palettes.length},(_,n)=>dailyPalette(dateAt(n+offset),seed).id);
+ assert.notDeepEqual(order(0,'installation-a'),order(8,'installation-a'));assert.notDeepEqual(order(0,'installation-a'),order(0,'installation-b'));assert.deepEqual(order(0,'installation-a'),order(0,'installation-a'));
+ const saved=resolveAppearance({...defaults.appearance,paletteId:'sapphire-gold',paletteDate:dateAt(0)},dateAt(0));assert.equal(saved.paletteId,'sapphire-gold');
+ assert.equal(all.size,palettes.length);assert.deepEqual(resolveAppearance({...defaults.appearance,colorMode:'custom'},'2026-12-01'),{...defaults.appearance,colorMode:'custom'});
+ const p=lookup('Jean 3:16'),a=resolveAppearance(defaults.appearance,'2026-12-01'),b=resolveAppearance(defaults.appearance,'2026-12-02');
+ const bgA=await fallback('botanical',1080,1080,a),bgB=await fallback('botanical',1080,1080,b);assert.notDeepEqual(bgA,bgB);
+ for(const appearance of [a,b]){const r=await compose(p,appearance,await fallback('african',1080,1080,appearance));assert.ok(r.image.length<=100000);assert.ok(r.fontSize>=28);assert.ok(artPrompt(p,{...defaults,appearance}).includes(appearance.accentColor));}
 });
 test('credentials are authenticated ciphertext and tampering fails',()=>{
  const key='b'.repeat(64),secret='not-a-real-provider-key';const sealed=encrypt(secret,key);
@@ -153,7 +179,7 @@ test('ornamental finishes preserve wording and fit both formats below 100 KB',as
 test('finish migration preserves existing settings, credentials and saved cards',async()=>{
  const x=await setup();try{const original=structuredClone(x.s);delete original.appearance.decoration;delete original.appearance.accentColor;await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(original)]);await x.db.query("INSERT INTO secrets(name,encrypted) VALUES('openrouter','existing-ciphertext')");const card=await x.engine.insert(x.db,lookup('Psalm 23:1'),original,'manual');
  const sql=await readFile('migrations/002_card_finishes.sql','utf8');await x.pg.exec(sql);await x.pg.exec(sql);const current=(await x.db.query('SELECT value FROM settings')).rows[0].value;
- assert.deepEqual(current,{...original,appearance:{...original.appearance,decoration:'auto',accentColor:'#d9bd83'}});assert.equal((await x.db.query('SELECT encrypted FROM secrets')).rows[0].encrypted,'existing-ciphertext');assert.deepEqual((await x.engine.card(card.id)).appearance,original.appearance);
+ assert.deepEqual(current,{...original,appearance:{...original.appearance,decoration:'auto',accentColor:'#d9bd83'}});assert.equal((await x.db.query('SELECT encrypted FROM secrets')).rows[0].encrypted,'existing-ciphertext');assert.deepEqual((await x.engine.card(card.id)).appearance,card.appearance);
  }finally{await x.close();}
 });
 test('daily reservations survive duplicate ticks, restart, overrides and downtime',async()=>{
@@ -166,6 +192,18 @@ test('daily reservations survive duplicate ticks, restart, overrides and downtim
  await x.engine.init();await x.engine.enqueueDaily(new Date('2026-12-02T05:10:00Z'));
  assert.equal((await x.db.query('SELECT count(*)::int AS n FROM daily_cards')).rows[0].n,3);
  const rows=(await x.db.query('SELECT reference FROM cards')).rows;assert.equal(new Set(rows.map(r=>r.reference)).size,3);
+ }finally{await x.close();}
+});
+test('French daily cards rotate stable date palettes and keep repeat history across translations',async()=>{
+ const x=await setup();try{
+  const s={...x.s,scripture:{...x.s.scripture,source:'lsg1910',translation:'Louis Segond 1910',themes:['peace']},schedule:defaults.schedule};
+  await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(s)]);
+  const previous=await x.engine.insert(x.db,lookup('Psalm 23:1'),x.s,'daily','2026-11-29',null,'peace');await x.db.query("INSERT INTO daily_cards(local_date,card_id) VALUES('2026-11-29',$1)",[previous.id]);
+  await x.engine.enqueueDaily(new Date('2026-11-30T05:00:00Z'));await x.engine.enqueueDaily(new Date('2026-11-30T05:01:00Z'));
+  const daily=(await x.db.query("SELECT c.* FROM cards c JOIN daily_cards d ON d.card_id=c.id WHERE d.local_date='2026-11-30'")).rows[0];assert.equal(daily.translation,'Louis Segond 1910');assert.notEqual(canonicalReference(daily.reference),'Psalms 23:1');assert.equal(daily.text,lookup(daily.reference,{language:'fr'}).text);assert.deepEqual(daily.appearance,resolveAppearance(s.appearance,'2026-11-30'));
+  await x.engine.init();await x.engine.enqueueDaily(new Date('2026-12-01T05:00:00Z'));
+  const next=(await x.db.query("SELECT c.* FROM cards c JOIN daily_cards d ON d.card_id=c.id WHERE d.local_date='2026-12-01'")).rows[0];assert.notEqual(next.appearance.paletteId,daily.appearance.paletteId);assert.equal(next.appearance.paletteDate,'2026-12-01');assert.equal((await x.engine.card(daily.id)).appearance.paletteId,daily.appearance.paletteId);
+  const settingsBefore=structuredClone(s);delete settingsBefore.appearance.colorMode;await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(settingsBefore)]);await x.pg.exec(await readFile('migrations/005_daily_card_colors.sql','utf8'));assert.deepEqual((await x.db.query('SELECT value FROM settings')).rows[0].value,{...settingsBefore,appearance:{...settingsBefore.appearance,colorMode:'daily'}});
  }finally{await x.close();}
 });
 test('one worker, idempotent manual requests, private previews and saved-image Telegram retries',async()=>{
@@ -191,6 +229,9 @@ test('HTTP authentication, CSRF, masked secrets, private images and publication 
  const login=await request(app,'/api/login',{method:'POST',body:{password},headers:{'x-app-request':'1',origin:cfg.origin}});assert.equal(login.status,200);
  const setCookie=Array.isArray(login.headers['set-cookie'])?login.headers['set-cookie'][0]:login.headers['set-cookie'];const cookie=setCookie.split(';')[0];assert.ok(setCookie.includes('HttpOnly'));assert.ok(setCookie.includes('Secure'));
  const headers={cookie,'x-app-request':'1',origin:cfg.origin};
+ const frLookup=await request(app,'/api/lookup?reference=Jean%203%3A16',{headers});assert.equal(frLookup.status,200);assert.equal(frLookup.json.language,'fr');assert.equal(frLookup.json.translation,'Louis Segond 1910');
+ const frCard=await request(app,'/api/cards',{method:'POST',headers,body:{mode:'lookup',passage:{...frLookup.json,text:'Do not trust this client text.'},confirmed:true,requestKey:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'}});assert.equal(frCard.status,202);const savedFrench=await x.engine.card(frCard.json.id);assert.equal(savedFrench.text,frLookup.json.text);assert.equal(savedFrench.translation,'Louis Segond 1910');await x.db.query("UPDATE cards SET status='failed' WHERE id=$1",[savedFrench.id]);
+ const retriedFrench=await request(app,`/api/cards/${savedFrench.id}/retry`,{method:'POST',headers,body:{appearance:{...x.s.appearance,colorMode:'daily',panelColor:'#123456'}}});assert.equal(retriedFrench.status,200);const retryCard=await x.engine.card(savedFrench.id);assert.deepEqual(retryCard.appearance,retryCard.generation_config.appearance);assert.equal(retryCard.appearance.paletteDate,savedFrench.appearance.paletteDate);assert.equal(retryCard.appearance.panelColor,savedFrench.appearance.panelColor);await x.db.query("UPDATE cards SET status='failed' WHERE id=$1",[savedFrench.id]);
  assert.equal((await request(app,'/api/credentials/openrouter',{method:'PUT',body:{value:'secret-provider-value'},headers:{...headers,origin:'https://attacker.test'}})).status,403);
  assert.equal((await request(app,'/api/credentials/openrouter',{method:'PUT',body:{value:'secret-provider-value'},headers})).status,200);
  const settings=await request(app,'/api/settings',{headers});assert.equal(settings.status,200);assert.equal(settings.json.credentials.openrouter,true);assert.ok(!settings.body.includes('secret-provider-value'));
