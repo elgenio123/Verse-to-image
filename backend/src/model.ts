@@ -31,6 +31,7 @@ export const defaults:Settings={
 };
 export const passageSchema=z.object({text:z.string().min(1).max(12000).refine(x=>x.trim().length>0,'Enter verse text'),reference:z.string().min(1).max(180),translation:z.string().min(1).max(120),language:z.enum(['en','fr']).optional()});
 export type Passage=z.infer<typeof passageSchema>;
-export const summaryInputSchema=z.object({source:z.string().trim().min(20,'Paste a passage or reading notes (at least 20 characters).').max(30000),reference:z.string().trim().max(180).default(''),language:z.enum(['auto','en','fr']).default('auto'),requestKey:z.string().uuid()});
+export const summarySourceLimit=30000;
+export const summaryInputSchema=z.object({source:z.string().trim().min(20,'Paste a passage or reading notes (at least 20 characters).').max(summarySourceLimit),reference:z.string().trim().max(180).default(''),language:z.enum(['auto','en','fr']).default('auto'),requestKey:z.string().uuid()});
 export type SummaryInput=z.infer<typeof summaryInputSchema>;
 export type Card = Passage & {id:string;kind:'daily'|'manual'|'preview'|'test'|'summary';local_date:string|null;status:string;error:string|null;delivery_status:string;delivery_error:string|null;visibility:'private'|'public';published:boolean;created_at:string;background_source:string|null;appearance:Appearance;image_bytes:number|null;summary_language?:'auto'|'en'|'fr'|null};

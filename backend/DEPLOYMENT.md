@@ -162,7 +162,7 @@ docker compose up -d --no-build --no-deps --force-recreate --wait n8n
 
 The receiver starts automatically with the saved bot token and numeric private destination. For a group or channel destination, set your personal numeric Telegram user ID in Settings to authorize your private chat. An existing webhook or another update consumer can prevent polling. The receiver reports conflicts in Settings and does not remove another integration's webhook. Give localhost and EC2 separate bots if both installations are running. Telegram keeps unread updates for at most 24 hours; requests already accepted by the application remain in PostgreSQL.
 
-English/French references use offline scripture. Pasted text uses the configured text model and automatically proceeds to image generation; app-created summary drafts still require review. Queue acknowledgements, error notices, and status replies are separate from saved-image delivery. Interrupted image sends require explicit confirmation before retrying. These paths are covered with simulated provider responses; a live bot round trip still needs checking after deployment.
+The bot resolves English and French references from the offline Bible, then sends the passage to the configured summary model. Both references and pasted text automatically proceed from the two-sentence summary to image generation; app-created summary drafts still require review. Queue acknowledgements, error notices, and status replies are separate from saved-image delivery. Interrupted image sends require explicit confirmation before retrying. These paths are covered with simulated provider responses; a live bot round trip still needs checking after deployment.
 
 ## Backup and restore
 

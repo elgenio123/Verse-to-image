@@ -4,11 +4,11 @@ import {digest} from './crypto.js';
 import {getSettings,getSecret,transaction,type DB} from './db.js';
 import {Engine} from './engine.js';
 import {AppError,message} from './errors.js';
-import type {Settings,Passage} from './model.js';
+import type {Settings} from './model.js';
 import {resolveAppearance} from './palettes.js';
 import {telegramIdentity,telegramText,telegramUpdates} from './providers.js';
 import {localClock} from './schedule.js';
-import {lookup} from './scripture.js';
+import {lookupSummaryReference} from './scripture.js';
 
 const id=z.number().int().safe().positive();
 const incoming=z.object({update_id:z.number().int().safe().nonnegative(),message:z.object({message_id:id,chat:z.object({id:id,type:z.literal('private')}),from:z.object({id,is_bot:z.boolean().optional()}),text:z.string().max(4096).optional()})});
@@ -19,7 +19,9 @@ Jean 3:16
 /fr Daniel 1:1
 /en Psaume 23:1
 
-Paste a passage or reading notes in English or French to create a two-sentence AI summary card. / Collez un passage ou vos notes pour créer une carte résumée en deux phrases.
+Send a reference, a chapter or your reading notes for a two-sentence AI summary card. / Envoyez une référence, un chapitre ou vos notes pour recevoir une carte résumée en deux phrases.
+John 3
+Jean 3:16–4:10
 /summary John 15:1–17
 /resume Jean 15:1–17
 
@@ -30,28 +32,25 @@ Paste a passage or reading notes in English or French to create a two-sentence A
 
 Cards stay private in your app Gallery. Your daily schedule is preserved. / Les cartes restent privées dans la galerie. Le programme quotidien est conservé.`;
 
-type Parsed={kind:'help'}|{kind:'status';id:string;confirm:boolean}|{kind:'retry';id:string;confirm:boolean}|{kind:'verse';passage:Passage}|{kind:'summary';source:string;reference:string;language:'auto'|'en'|'fr'};
-const referenceShape=/^[\p{L}\p{M}\d ’'.-]{1,80}\s*\d+\s*[:,]\s*\d+(?:\s*[-–—]\s*\d+)?$/u;
+type Parsed={kind:'help'}|{kind:'status';id:string;confirm:boolean}|{kind:'retry';id:string;confirm:boolean}|{kind:'summary';source:string;reference:string;language:'auto'|'en'|'fr'};
 export function parseTelegramText(text:string,defaultLanguage:'en'|'fr'):Parsed{
- let content=text.trim(),language:'auto'|'en'|'fr'='auto',forceSummary=false,forceVerse=false;
+ let content=text.trim(),language:'auto'|'en'|'fr'='auto',requireReference=false;
  const command=content.match(/^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/u);
  if(command){const name=command[1].toLowerCase();content=(command[2]||'').trim();
   if(['start','help','aide'].includes(name))return {kind:'help'};
   if(name==='status'||name==='retry'){const [value,confirmation,...rest]=content.split(/\s+/);if(!uuid.safeParse(value).success||rest.length||(confirmation&&confirmation!=='confirm'))throw new AppError('TELEGRAM_COMMAND','Use /status CARD_ID or /retry CARD_ID [confirm]. / Utilisez /status ID ou /retry ID [confirm].');return {kind:name,id:value,confirm:confirmation==='confirm'};}
   if(name==='en'||name==='fr')language=name;
-  else if(name==='summary'||name==='resume')forceSummary=true;
-  else if(name==='verse'||name==='verset')forceVerse=true;
-  else throw new AppError('TELEGRAM_COMMAND','Unknown command. Send /help or /aide. / Commande inconnue.');
+  else if(name==='verse'||name==='verset')requireReference=true;
+  else if(name!=='summary'&&name!=='resume')throw new AppError('TELEGRAM_COMMAND','Unknown command. Send /help or /aide. / Commande inconnue.');
  }
  if(!content)throw new AppError('TELEGRAM_INPUT','Add a Bible reference or paste your passage. / Ajoutez une référence biblique ou un passage.');
- let passage:Passage|undefined;
- try{passage=lookup(content,{language,defaultLanguage});}catch(e){if(forceVerse||referenceShape.test(content))throw e;}
- if(passage&&!forceSummary)return {kind:'verse',passage};
- let source=passage?.text||content,reference=passage?.reference||'';
- if(passage&&language==='auto')language=passage.language||defaultLanguage;
- if(!passage){const [first,...lines]=content.split(/\r?\n/);if(lines.join('\n').trim()&&referenceShape.test(first.trim())){const p=lookup(first.trim(),{language,defaultLanguage});reference=p.reference;source=lines.join('\n').trim();if(language==='auto')language=p.language||defaultLanguage;}}
- if(source.length<20)throw new AppError('TELEGRAM_INPUT','Send a reference such as Jean 3:16, or a passage of at least 20 characters. / Envoyez une référence ou un passage de 20 caractères minimum.');
- return {kind:'summary',source,reference,language};
+ const [first,...lines]=content.split(/\r?\n/);
+ const passage=lookupSummaryReference(first,language,defaultLanguage);
+ if(requireReference&&!passage)throw new AppError('REFERENCE','Send a Bible reference, e.g. John 3:16 or Jean 3–4.');
+ const notes=lines.join('\n').trim();
+ const source=passage?(notes||passage.text):content;
+ if((!passage||notes)&&source.length<20)throw new AppError('TELEGRAM_INPUT','Send a reference such as Jean 3:16, or a passage of at least 20 characters. / Envoyez une référence ou un passage de 20 caractères minimum.');
+ return {kind:'summary',source,reference:passage?.reference||'',language:passage?.language||language};
 }
 
 export class TelegramReceiver {
@@ -97,11 +96,11 @@ export class TelegramReceiver {
         }else{
          const pending=(await c.query("SELECT count(*) FROM cards WHERE status IN ('queued','claimed','generating','composing','rendering','summarizing')")).rows[0].count;
          if(Number(pending)>=50)throw new AppError('QUEUE_FULL','The queue is full. Try later. / La file est pleine. Réessayez plus tard.');
-         if((input.kind==='summary'||settings.openrouter.fallback==='off')&&!hasOpenrouter)throw new AppError('OPENROUTER_AUTH','Save your OpenRouter API key in the app. Summaries need a text model even with local artwork. / Enregistrez votre clé OpenRouter dans l’application.');
+         if(!hasOpenrouter)throw new AppError('OPENROUTER_AUTH','Save your OpenRouter API key in the app. Summaries need a text model even with local artwork. / Enregistrez votre clé OpenRouter dans l’application.');
          const privateSettings:Settings={...settings,appearance:resolveAppearance(settings.appearance,localClock(new Date(),settings.schedule.timezone).date),gallery:{visibility:'private',publication:'approval'}};
-         const card=input.kind==='verse'?await this.engine.insert(c as unknown as Pick<DB,'query'>,input.passage,privateSettings,'manual',null,randomUUID()):await this.engine.insertSummary({source:input.source,reference:input.reference,language:input.language,requestKey:randomUUID()},privateSettings,c as unknown as Pick<DB,'query'>);
+         const card=await this.engine.insertSummary({source:input.source,reference:input.reference,language:input.language,requestKey:randomUUID()},privateSettings,c as unknown as Pick<DB,'query'>);
          cardId=card.id;kind='generate';received++;
-         reply=`Your ${input.kind==='summary'?'two-sentence summary and card are':'card is'} queued. / Votre ${input.kind==='summary'?'résumé en deux phrases et votre carte sont':'carte est'} en attente.\n${card.id}\nUse /status ${card.id} to follow progress. / Pour suivre la création.`;
+         reply=`Your two-sentence summary and card are queued. / Votre résumé en deux phrases et votre carte sont en attente.\n${card.id}\nUse /status ${card.id} to follow progress. / Pour suivre la création.`;
         }
        }catch(e){if(!(e instanceof AppError))throw e;reply=message(e);}
        await c.query('UPDATE telegram_requests SET kind=$3,card_id=$4,reply_text=$5 WHERE bot_id=$1 AND update_id=$2',[state.bot_id,update.update_id,kind,cardId,reply]);

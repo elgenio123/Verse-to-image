@@ -247,12 +247,18 @@ function telegramHarness(){
 const telegramUpdate=(update_id,text,user=123,chatType='private')=>({update_id,message:{message_id:update_id+10,from:{id:user,is_bot:false},chat:{id:user,type:chatType},text}});
 async function configureTelegram(x,chatId='123',incomingUserId=''){
  x.s.telegram={...x.s.telegram,chatId,incomingUserId,automatic:false};await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(x.s)]);await setSecret(x.db,'telegram','900:fake',x.engine.key);
+ await setSecret(x.db,'openrouter','fake',x.engine.key);
  return new TelegramReceiver(x.db,x.engine,x.engine.key);
 }
 test('Telegram parses English/French references, forced languages, ranges and two-sentence passage requests',()=>{
- assert.equal(parseTelegramText('Jean 3:16','en').passage.language,'fr');assert.equal(parseTelegramText('John 3:16','fr').passage.language,'en');
- assert.equal(parseTelegramText('/fr Daniel 1:1','en').passage.language,'fr');assert.equal(parseTelegramText('/en Psaume 23:1','fr').passage.language,'en');assert.equal(parseTelegramText('/verset Ésaïe 40:31','en').kind,'verse');
+ assert.equal(parseTelegramText('Jean 3:16','en').language,'fr');assert.equal(parseTelegramText('John 3:16','fr').language,'en');
+ assert.equal(parseTelegramText('/fr Daniel 1:1','en').language,'fr');assert.equal(parseTelegramText('/en Psaume 23:1','fr').language,'en');assert.equal(parseTelegramText('/verset Ésaïe 40:31','en').kind,'summary');
  const summary=parseTelegramText('/resume Jean 15:1–17','en');assert.equal(summary.kind,'summary');assert.equal(summary.language,'fr');assert.equal(summary.reference,'Jean 15:1–17');assert.ok(summary.source.length>200);
+ const chapter=parseTelegramText('Jean 3','en');assert.equal(chapter.reference,'Jean 3');assert.equal(chapter.source,lookup('Jean 3:1–36').text);
+ const across=parseTelegramText('John 3:35–4:2','fr');assert.equal(across.source,[lookup('John 3:35–36').text,lookup('John 4:1–2').text].join(' '));assert.equal(across.language,'en');
+ assert.equal(parseTelegramText('Psaumes 23–24','en').source,[lookup('Psaume 23:1–6').text,lookup('Psaume 24:1–10').text].join(' '));
+ assert.equal(parseTelegramText('John 11:35','en').source,lookup('John 11:35').text);
+ assert.throws(()=>parseTelegramText('John 4:1–3:35','fr'),/does not exist/);assert.throws(()=>parseTelegramText('Psalms 1–150','en'),/shorter range/);
  const notes='Je lis que Dieu prend soin de nous avec patience et nous conduit vers le repos dans les moments difficiles.';assert.equal(parseTelegramText(notes,'en').source,notes);
  const titled=parseTelegramText('Psaume 23:1\n'+notes,'en');assert.equal(titled.reference,'Psaumes 23:1');assert.equal(titled.language,'fr');assert.equal(titled.source,notes);
  assert.equal(parseTelegramText('/start','en').kind,'help');assert.throws(()=>parseTelegramText('Jean 3:999','en'),/does not exist/);assert.throws(()=>parseTelegramText('/delete all','en'),/Unknown command/);assert.throws(()=>parseTelegramText('hello','en'),/20 characters/);
@@ -262,7 +268,7 @@ test('Telegram accepts only the allowed private user, stays private and survives
  const receiver=await configureTelegram(x);globalThis.fetch=h.fetch;
  h.setUpdates([telegramUpdate(1,'Jean 3:16',999),telegramUpdate(2,'John 3:16',123,'group'),telegramUpdate(3,'Jean 3:16')]);
  assert.equal((await receiver.poll()).queued,1);assert.equal((await receiver.poll()).queued,0);
- const saved=(await x.db.query('SELECT * FROM cards')).rows;assert.equal(saved.length,1);assert.equal(saved[0].reference,'Jean 3:16');assert.equal(saved[0].translation,'Louis Segond 1910');assert.equal(saved[0].visibility,'private');assert.equal(saved[0].published,false);
+ const saved=(await x.db.query('SELECT * FROM cards')).rows;assert.equal(saved.length,1);assert.equal(saved[0].reference,'Jean 3:16');assert.equal(saved[0].kind,'summary');assert.equal(saved[0].source_text,lookup('Jean 3:16').text);assert.equal(saved[0].summary_language,'fr');assert.equal(saved[0].visibility,'private');assert.equal(saved[0].published,false);
  assert.equal((await x.db.query('SELECT count(*)::int AS n FROM daily_cards')).rows[0].n,0);assert.equal((await x.db.query('SELECT next_offset FROM telegram_receiver')).rows[0].next_offset,4);
  const keyBefore=(await x.db.query('SELECT encrypted FROM secrets')).rows[0].encrypted;await x.engine.init();const nextReceiver=new TelegramReceiver(x.db,x.engine,x.engine.key);assert.equal((await nextReceiver.poll()).queued,0);assert.equal((await x.db.query('SELECT encrypted FROM secrets')).rows[0].encrypted,keyBefore);
  assert.equal(h.calls.filter(c=>c.method==='sendMessage').length,1);assert.equal(h.calls.filter(c=>c.method==='getMe').length,1);assert.deepEqual((await x.db.query('SELECT value FROM settings')).rows[0].value.schedule,x.s.schedule);
@@ -273,11 +279,21 @@ test('Telegram-origin cards are private even when Gallery defaults automatically
  x.s.gallery={visibility:'public',publication:'automatic'};const receiver=await configureTelegram(x);globalThis.fetch=h.fetch;h.setUpdates([telegramUpdate(1,'John 3:16')]);await receiver.poll();const c=(await x.db.query('SELECT * FROM cards')).rows[0];assert.equal(c.visibility,'private');assert.equal(c.published,false);assert.equal(c.generation_config.gallery.visibility,'private');
  }finally{globalThis.fetch=original;await x.close();}
 });
+async function summarizeReference(engine,h,language='en'){
+ const sentences=language==='fr'?['Dieu accueille le monde avec amour.','La foi invite chacun à recevoir la vie.']:['The shepherd leads his flock with care.','His presence gives them rest.'];
+ h.setSummary({language,sentences,artDirection:'A sunlit path through a quiet garden.'});
+ const job=await engine.next();assert.equal(job.action,'summarize');assert.equal((await engine.summarize(job)).ok,true);
+ assert.equal((await engine.card(job.id)).text,sentences.join(' '));
+ return engine.next();
+}
 test('Telegram renders below 100 KB and replies to the originating private chat instead of the daily destination',async()=>{
  const x=await setup(),h=telegramHarness(),original=globalThis.fetch;try{
- const receiver=await configureTelegram(x,'-100456','123');globalThis.fetch=h.fetch;h.setUpdates([telegramUpdate(1,'Jean 3:16')]);await receiver.poll();
- const job=await x.engine.next();assert.equal(job.action,'generate');assert.equal((await x.engine.background(job)).ok,true);assert.equal((await x.engine.render(job)).ok,true);const ready=await x.engine.card(job.id);assert.equal(ready.delivery_status,'queued');assert.ok(ready.image_bytes<=100000);
- assert.equal((await x.engine.deliver(job)).ok,true);const photo=h.calls.find(c=>c.method==='sendPhoto').body;assert.equal(photo.get('chat_id'),'123');assert.equal(JSON.parse(photo.get('reply_parameters')).message_id,11);assert.ok(photo.get('photo').size<=100000);assert.ok(photo.get('caption').includes('Jean 3:16'));
+ const receiver=await configureTelegram(x,'-100456','123');globalThis.fetch=h.fetch;h.setUpdates([telegramUpdate(1,'Jean 3:16–4:10')]);await receiver.poll();
+ const job=await summarizeReference(x.engine,h,'fr');
+ const payload=JSON.parse(h.calls.find(c=>c.method==='completions').body);
+ assert.deepEqual(JSON.parse(payload.messages[1].content),{outputLanguage:'fr',source:[lookup('Jean 3:16–36').text,lookup('Jean 4:1–10').text].join(' ')});
+ assert.equal(job.action,'generate');assert.equal((await x.engine.background(job)).ok,true);assert.equal((await x.engine.render(job)).ok,true);const ready=await x.engine.card(job.id);assert.equal(ready.delivery_status,'queued');assert.ok(ready.image_bytes<=100000);
+ assert.equal((await x.engine.deliver(job)).ok,true);const photo=h.calls.find(c=>c.method==='sendPhoto').body;assert.equal(photo.get('chat_id'),'123');assert.equal(JSON.parse(photo.get('reply_parameters')).message_id,11);assert.ok(photo.get('photo').size<=100000);assert.ok(photo.get('caption').includes('Jean 3:16–4:10'));
  assert.equal((await x.engine.card(job.id)).delivery_status,'sent');assert.equal((await x.db.query('SELECT count(*)::int AS n FROM daily_cards')).rows[0].n,0);
  }finally{globalThis.fetch=original;await x.close();}
 });
@@ -293,7 +309,7 @@ test('French Telegram reading notes are summarized once then automatically queue
 });
 test('Telegram delivery retry uses the saved image without a new generation and checks ownership',async()=>{
  const x=await setup(),h=telegramHarness(),original=globalThis.fetch;try{
- const receiver=await configureTelegram(x);globalThis.fetch=h.fetch;h.setUpdates([telegramUpdate(1,'Psalm 23:1')]);await receiver.poll();const job=await x.engine.next();await x.engine.background(job);await x.engine.render(job);h.setPhotoStatus(403);assert.equal((await x.engine.deliver(job)).ok,false);const before=await readFile(x.engine.path(job.id));
+ const receiver=await configureTelegram(x);globalThis.fetch=h.fetch;h.setUpdates([telegramUpdate(1,'Psalm 23:1')]);await receiver.poll();const job=await summarizeReference(x.engine,h);await x.engine.background(job);await x.engine.render(job);h.setPhotoStatus(403);assert.equal((await x.engine.deliver(job)).ok,false);const before=await readFile(x.engine.path(job.id));
  h.setUpdates([telegramUpdate(2,'/retry '+job.id,999),telegramUpdate(3,'/retry '+job.id)]);h.setPhotoStatus(200);await receiver.poll();const delivery=await x.engine.next();assert.equal(delivery.id,job.id);assert.equal(delivery.action,'deliver');assert.equal((await x.engine.deliver(delivery)).ok,true);assert.deepEqual(await readFile(x.engine.path(job.id)),before);assert.equal(h.calls.filter(c=>c.method==='sendPhoto').length,2);assert.equal((await x.db.query('SELECT count(*)::int AS n FROM cards')).rows[0].n,1);
  await x.db.query("UPDATE cards SET delivery_status='uncertain' WHERE id=$1",[job.id]);h.setUpdates([telegramUpdate(4,'/retry '+job.id)]);await receiver.poll();assert.equal((await x.engine.card(job.id)).delivery_status,'uncertain');h.setUpdates([telegramUpdate(5,'/retry '+job.id+' confirm')]);await receiver.poll();assert.equal((await x.engine.card(job.id)).delivery_status,'queued');
  }finally{globalThis.fetch=original;await x.close();}
@@ -319,7 +335,7 @@ test('Telegram requests and replies survive interrupted generation without being
 });
 test('Telegram photo delivery with a lost response is uncertain and keeps the saved image',async()=>{
  const x=await setup(),h=telegramHarness(),original=globalThis.fetch;try{
- const receiver=await configureTelegram(x);globalThis.fetch=h.fetch;h.setUpdates([telegramUpdate(1,'Psalm 23:1')]);await receiver.poll();const job=await x.engine.next();await x.engine.background(job);await x.engine.render(job);
+ const receiver=await configureTelegram(x);globalThis.fetch=h.fetch;h.setUpdates([telegramUpdate(1,'Psalm 23:1')]);await receiver.poll();const job=await summarizeReference(x.engine,h);await x.engine.background(job);await x.engine.render(job);
  globalThis.fetch=async(url,init)=>url.endsWith('/sendPhoto')?new Response('lost acknowledgement',{status:200}):h.fetch(url,init);
  assert.equal((await x.engine.deliver(job)).ok,false);assert.equal((await x.engine.card(job.id)).delivery_status,'uncertain');assert.ok((await readFile(x.engine.path(job.id))).length<=100000);
  }finally{globalThis.fetch=original;await x.close();}

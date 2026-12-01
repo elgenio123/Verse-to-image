@@ -76,7 +76,7 @@ Jean 3:16
 /resume Jean 15:1–17
 ```
 
-References produce exact scripture cards. Pasted passages and reading notes produce an AI summary of two sentences, followed automatically by a card. The bot replies with the saved image, and the card appears privately in Gallery. Daily scheduling and publication settings are preserved.
+The bot looks up the complete passage and uses the configured AI text model to write two short sentences in English or French. You can send a verse, a whole chapter (`Jean 3`), or a range within one book (`John 3:16–4:10`), up to 30,000 characters of scripture per request. The reference appears beneath or above the summary according to your layout. Pasted reading notes use the same format. The bot replies with the saved image, and the card appears privately in Gallery. Daily scheduling and publication settings are preserved.
 
 Use `/help` or `/aide` for instructions, `/status CARD_ID` for progress, and `/retry CARD_ID` to retry a failed image delivery without another generation. An uncertain send requires `/retry CARD_ID confirm` after checking your chat. Layout changes and generation retries remain available in the app.
 
