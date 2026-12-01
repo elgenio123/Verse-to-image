@@ -34,13 +34,25 @@ bash backend/scripts/deploy.sh YOUR_ELASTIC_IP /path/to/ec2.pem ec2-user
 
 The script configures `.env`, installs Docker and Compose on the server, uploads the project, and starts it in `/opt/daily-word`. It does not create AWS resources. First-time configuration prints the application administrator password once.
 
+Deployment prints each installation stage and streams download and build progress. Source builds run the backend and frontend sequentially to reduce memory pressure.
+
 Open `https://YOUR_ELASTIC_IP`. Subsequent deployments preserve passwords, encryption keys, databases, and stored images. Keep the same `.env` for an existing server; deployment refuses to replace a different application encryption key.
 
 The proxy uses Caddy's short-lived ACME profile for a publicly trusted Elastic-IP certificate. Keep ports 80/443 reachable and retain the Caddy data volume for renewal. The deployment script checks the HTTPS response before reporting success. See [Let's Encrypt IP certificates](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability) and [Caddy ACME issuer configuration](https://caddyserver.com/docs/caddyfile/directives/tls#issuers).
 
 For temporary HTTP diagnostics, add `--http`. Public HTTP supports downloads but cannot provide native browser image sharing. Return to the default HTTPS deployment for phone sharing.
 
-## Deploy prebuilt images
+## Build locally and upload images
+
+For a small EC2 instance, build on your computer and transfer the finished images over SSH:
+
+```bash
+bash backend/scripts/deploy.sh YOUR_ELASTIC_IP /path/to/ec2.pem ec2-user --local-build
+```
+
+This requires Docker with Buildx and Compose on your computer. It builds both application images for `linux/amd64`, compresses them, uploads the archive, and loads it on EC2. The server only pulls PostgreSQL and n8n, then starts the application with `--no-build`. No image registry or server Buildx installation is needed. Image transfers can take several minutes; SCP displays their progress. Temporary local archives are removed afterward.
+
+## Deploy prebuilt images from a registry
 
 Build on a workstation or CI machine with Docker Buildx and registry access:
 
@@ -69,6 +81,8 @@ bash backend/scripts/deploy.sh YOUR_ELASTIC_IP /path/to/ec2.pem ec2-user --prebu
 ```
 
 This pulls images and starts Compose with `--no-build`; the server does not compile the project. The build script publishes `linux/amd64` images to your registry. For a private registry, authenticate the server's Docker daemon first. Use immutable tags or digests and keep the source, migrations, and workflows at the matching release.
+
+Both `--prebuilt` and `--local-build` skip server Buildx installation. Choose one of these modes per deployment.
 
 ## Manual server setup
 
@@ -168,6 +182,14 @@ Container limits are API **256 MiB**, n8n **768 MiB**, PostgreSQL **160 MiB**, a
 A local Docker measurement on **2026-12-01**, after French lookup, a private preview, and browser checks, reported API **118.6 MiB**, n8n **418.7 MiB**, PostgreSQL **64.32 MiB**, and Caddy **22.8 MiB**: approximately **624.4 MiB combined**. This is a warm snapshot, not peak memory; it excludes the host OS, Docker daemon, and browser test process. Measure again on EC2 during generation and upload.
 
 Local validation covers startup, French lookup, private preview generation through n8n, image compression, and desktop/mobile browser layouts. EC2 deployment, public certificate issuance/renewal, peak memory during live AI artwork, real Telegram delivery, native phone WhatsApp sends, and a Docker backup/restore cycle remain unverified.
+
+### Deployment troubleshooting
+
+After the Compose version is printed, a source-build installation checks Buildx. Versions older than the project's pinned `v0.26.1`, including Amazon Linux's `0.12.2-m.2`, are upgraded. The download is approximately 68 MB from GitHub. The installer displays a progress bar, limits connection and transfer time, and retries once. A stalled transfer produces a download error identifying the tool. Check the instance's outbound HTTPS access and DNS for GitHub release assets. Existing credentials and encryption keys are retained.
+
+If a build stops, its last stage identifies the backend or frontend. Deployment checks Docker daemon responsiveness, reports memory and disk space, and gives source builds a 20-minute limit per image. Source builds use the default builder after a bounded readiness check. A reported Buildx version alone does not establish the cause of a stalled build. Check `free -m`, `swapon --show`, and `df -h` on the server. Use `--local-build` to move compilation off EC2.
+
+The SSH post-quantum warning concerns the negotiated key exchange; it does not indicate that Docker failed. See [OpenSSH's guidance](https://www.openssh.org/pq.html) for server SSH configuration.
 
 ## Costs
 

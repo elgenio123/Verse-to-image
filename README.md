@@ -75,6 +75,8 @@ No domain is required. The deployment uses HTTPS on the Elastic IP and exposes o
 
 See the [deployment guide](backend/DEPLOYMENT.md) for prebuilt images, server requirements, environment configuration, backups, restoration, and resource use.
 
+For a small instance, add `--local-build` to build on your computer and upload the finished images over SSH. This requires local Docker and avoids compiling on EC2 or publishing to an image registry.
+
 ## Project structure
 
 ```text
