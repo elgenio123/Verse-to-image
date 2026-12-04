@@ -44,7 +44,7 @@ Use `bash backend/scripts/start-local.sh --no-build` for already-built images, o
 Sign in and open **Settings**:
 
 - **Schedule:** timezone, time, active days, and pause/resume. The default is 07:00 Africa/Kigali.
-- **Scripture:** English or French daily translation, themes, repeat window, and dated overrides.
+- **Scripture:** Daily card language defaults to French (Louis Segond 1910). Choose English (World English Bible) in Settings → Scripture and save to apply it to the next automatic selection. Dated overrides use the translation you confirmed.
 - **Appearance:** daily or custom colors, artwork, decoration, dimensions, fonts, and text placement.
 - **OpenRouter:** API key, image model, summary model, connection test, and local fallback behavior.
 - **Telegram:** bot token, destination chat ID, caption, automatic delivery, and test image.

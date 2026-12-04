@@ -200,13 +200,15 @@ test('daily reservations survive duplicate ticks, restart, overrides and downtim
 });
 test('French daily cards rotate stable date palettes and keep repeat history across translations',async()=>{
  const x=await setup();try{
-  const s={...x.s,scripture:{...x.s.scripture,source:'lsg1910',translation:'Louis Segond 1910',themes:['peace']},schedule:defaults.schedule};
+  const s={...x.s,scripture:{...x.s.scripture,themes:['peace']},schedule:defaults.schedule};
   await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(s)]);
   const previous=await x.engine.insert(x.db,lookup('Psalm 23:1'),x.s,'daily','2026-11-29',null,'peace');await x.db.query("INSERT INTO daily_cards(local_date,card_id) VALUES('2026-11-29',$1)",[previous.id]);
   await x.engine.enqueueDaily(new Date('2026-11-30T05:00:00Z'));await x.engine.enqueueDaily(new Date('2026-11-30T05:01:00Z'));
   const daily=(await x.db.query("SELECT c.* FROM cards c JOIN daily_cards d ON d.card_id=c.id WHERE d.local_date='2026-11-30'")).rows[0];assert.equal(daily.translation,'Louis Segond 1910');assert.notEqual(canonicalReference(daily.reference),'Psalms 23:1');assert.equal(daily.text,lookup(daily.reference,{language:'fr'}).text);assert.deepEqual(daily.appearance,resolveAppearance(s.appearance,'2026-11-30'));
+  s.scripture.source='web';s.scripture.translation='World English Bible';
+  await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(s)]);
   await x.engine.init();await x.engine.enqueueDaily(new Date('2026-12-01T05:00:00Z'));
-  const next=(await x.db.query("SELECT c.* FROM cards c JOIN daily_cards d ON d.card_id=c.id WHERE d.local_date='2026-12-01'")).rows[0];assert.notEqual(next.appearance.paletteId,daily.appearance.paletteId);assert.equal(next.appearance.paletteDate,'2026-12-01');assert.equal((await x.engine.card(daily.id)).appearance.paletteId,daily.appearance.paletteId);
+  const next=(await x.db.query("SELECT c.* FROM cards c JOIN daily_cards d ON d.card_id=c.id WHERE d.local_date='2026-12-01'")).rows[0];assert.equal(next.translation,'World English Bible');assert.equal(next.text,lookup(next.reference,{language:'en'}).text);assert.notEqual(next.appearance.paletteId,daily.appearance.paletteId);assert.equal(next.appearance.paletteDate,'2026-12-01');assert.equal((await x.engine.card(daily.id)).appearance.paletteId,daily.appearance.paletteId);
   const settingsBefore=structuredClone(s);delete settingsBefore.appearance.colorMode;await x.db.query('UPDATE settings SET value=$1',[JSON.stringify(settingsBefore)]);await x.pg.exec(await readFile('migrations/005_daily_card_colors.sql','utf8'));assert.deepEqual((await x.db.query('SELECT value FROM settings')).rows[0].value,{...settingsBefore,appearance:{...settingsBefore.appearance,colorMode:'daily'}});
  }finally{await x.close();}
 });

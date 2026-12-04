@@ -23,7 +23,7 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type Appearance = Settings['appearance'];
 export const defaults:Settings={
   schedule:{timezone:'Africa/Kigali',time:'07:00',days:[1,2,3,4,5,6,7],paused:false},
-  scripture:{source:'web',translation:'World English Bible',themes:[...themes],repeatDays:21},
+  scripture:{source:'lsg1910',translation:'Louis Segond 1910',themes:[...themes],repeatDays:21},
   appearance:{preset:'african',instructions:'Quiet, contemplative light. No people. Keep the composition uncluttered.',width:1080,height:1080,font:'serif',fontSize:58,minFontSize:28,textColor:'#fff9ec',panelColor:'#253c32',align:'center',margin:96,placement:'middle',referencePlacement:'below',decoration:'auto',accentColor:'#d9bd83',panelSize:'compact',colorMode:'daily'},
   openrouter:{model:'bytedance-seed/seedream-4.5',api:'images',fallback:'off',summaryModel:'openai/gpt-4.1-mini'},
   telegram:{chatId:'',caption:'{verse}\n\n{reference} · {translation}',automatic:true,incomingUserId:''},
